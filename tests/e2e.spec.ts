@@ -143,6 +143,32 @@ test('excludes IP addresses and single-label hosts', async ({ ext: context, sw: 
   }
 });
 
+test('does not invert when printing', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/light`);
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  await page.emulateMedia({ media: 'print' });
+  expect(await centerLuminance(page)).toBeGreaterThan(0.8);
+});
+
+test('setExcludedDomains answers only after the registration is updated', async ({ ext: context, sw: worker }) => {
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`);
+  const send = (domains: string[]) =>
+    popup.evaluate((d) => chrome.runtime.sendMessage({ type: 'setExcludedDomains', domains: d }), domains);
+  const excludeMatches = () =>
+    worker.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts())[0]?.excludeMatches);
+
+  expect(await send(['a.test'])).toEqual({ ok: true });
+  expect(await excludeMatches()).toEqual(['*://*.a.test/*']);
+
+  expect(await send(['[::1]'])).toEqual({ ok: false, error: 'Invalid domains: [::1]' });
+  expect(await excludeMatches()).toEqual(['*://*.a.test/*']);
+  expect(await worker.evaluate(() => chrome.storage.sync.get('excludedDomains'))).toEqual({
+    excludedDomains: ['a.test'],
+  });
+});
+
 test('popup adds a domain from a pasted URL and rejects invalid input', async ({ ext: context, sw: worker }) => {
   const id = new URL(worker.url()).host;
   const popup = await context.newPage();

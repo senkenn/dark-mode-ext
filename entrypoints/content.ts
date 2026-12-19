@@ -1,14 +1,14 @@
 const ATTR = 'data-dark-mode-ext';
 const INVERT = 'invert(1) hue-rotate(180deg)';
 // The root filter does not reach the canvas, so the canvas color is repainted as a bottom layer inside it.
-const css = (canvas: string) => `
+const css = (canvas: string) => `@media screen {
 html[${ATTR}="invert"] { filter: ${INVERT} !important; }
 html[${ATTR}="invert"] :is(img, video, canvas, iframe, embed, object, image) { filter: ${INVERT} !important; }
 html[${ATTR}="invert"]::before {
   content: "" !important; position: fixed !important; inset: 0 !important;
   z-index: -2147483648 !important; pointer-events: none !important; background: ${canvas} !important;
 }
-`;
+}`;
 const LOAD_WATCH_MS = 3000;
 
 // Computed colors keep their color space (e.g. oklch), so let a canvas convert them to sRGB.

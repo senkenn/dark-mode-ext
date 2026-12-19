@@ -2,11 +2,17 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
 const url = tab?.url ? new URL(tab.url) : null;
-const host = url && /^https?:$/.test(url.protocol) ? url.hostname : null;
+const hostname = url && /^https?:$/.test(url.protocol) ? url.hostname : null;
+const host = hostname && normalizeDomain(hostname);
 
 async function save(next: string[]) {
   const before = await excludedDomains.getValue();
-  await excludedDomains.setValue(next);
+  try {
+    await setExcludedDomains(next);
+  } catch (e) {
+    $('error').textContent = `Could not save: ${e instanceof Error ? e.message : e}`;
+    return;
+  }
   // The registered content script only changes for new page loads.
   if (host && tab?.id != null && isExcluded(host, before) !== isExcluded(host, next)) {
     await browser.tabs.reload(tab.id);
@@ -15,7 +21,7 @@ async function save(next: string[]) {
 }
 
 function render(domains: string[]) {
-  $('host').textContent = host ?? '(not a web page)';
+  $('host').textContent = hostname ?? '(not a web page)';
   const toggle = $<HTMLButtonElement>('toggle');
   const matched = host ? domains.filter((d) => isExcluded(host, [d])) : [];
   $('status').textContent = !host ? '' : matched.length ? `Excluded by ${matched.join(', ')}` : 'Darkened';
