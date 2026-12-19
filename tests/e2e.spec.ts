@@ -39,6 +39,10 @@ const PAGES: Record<string, string> = {
     '<style>html{transition:background-color .3s 1.5s}body.white{background:#fff}</style><body class="white"><p>under transition</p></body>',
   '/body-link':
     '<p>body link</p><link id="dark" rel="stylesheet" href="/dark-now.css" media="not all">',
+  '/body-translucent': '<style>body{background:rgba(0,0,255,.3);margin:0;height:100px}</style><p>translucent</p>',
+  '/body-image-slow': '<style>body{background-image:url(/slow.png)}</style><p>slow image</p>',
+  '/target-theme':
+    '<style>body{min-height:100vh;margin:0}body:has(#dark:target){background:#111;color:#eee}</style><a href="#dark" id="dark">dark</a>',
   '/strip':
     '<p>strip</p><script>const h = document.documentElement; new MutationObserver(() => { if (h.hasAttribute("data-dark-mode-ext")) h.removeAttribute("data-dark-mode-ext"); }).observe(h, { attributes: true })</script>',
   '/body-hidden': '<style>body{background:#fff;display:none}</style><p>hidden</p>',
@@ -94,6 +98,15 @@ test.beforeAll(async () => {
       res.end('body { background: #121212; color: #eee; }');
       return;
     }
+    if (url.pathname === '/slow.png') {
+      const png = new PNG({ width: 1, height: 1 });
+      png.data.set([200, 200, 200, 255]);
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'image/png' });
+        res.end(PNG.sync.write(png));
+      }, 3000);
+      return;
+    }
     if (url.pathname === '/feed.xml') {
       res.writeHead(200, { 'content-type': 'application/xml' });
       res.end('<rss version="2.0"><channel><title>feed</title></channel></rss>');
@@ -127,6 +140,11 @@ async function setExcluded(worker: Worker, domains: string[]) {
       }),
     )
     .toEqual(domains.map((d) => `*://*.${d}/*`));
+}
+
+async function pixel(page: Page, x: number, y: number): Promise<number[]> {
+  const png = PNG.sync.read(await page.screenshot({ clip: { x, y, width: 1, height: 1 } }));
+  return [...png.data.subarray(0, 3)];
 }
 
 async function centerLuminance(page: Page): Promise<number> {
@@ -221,6 +239,14 @@ test.describe('theme switches after the load watch ends', () => {
     await page.goto(`${origin('light.test')}/checkbox-theme`);
     await page.waitForTimeout(3500);
     await page.click('#dm');
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+  });
+
+  test('a theme switched by a link to a :target', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/target-theme`);
+    await page.waitForTimeout(3500);
+    await page.click('#dark');
     await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
   });
 
@@ -395,6 +421,38 @@ test('does not hang when the page strips our attribute in answer to every restor
     new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000)),
   ]);
   expect(responded).toBe('complete');
+});
+
+test('keeps a translucent body tint across the whole canvas', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/body-translucent`);
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  const inside = await pixel(page, 300, 50);
+  const below = await pixel(page, 300, 400);
+  expect(below.reduce((a, b) => a + b)).toBeGreaterThan(60);
+  for (const [i, c] of inside.entries()) expect(Math.abs(c - below[i]!)).toBeLessThan(4);
+});
+
+test('keeps the canvas dark while a body background image is still loading', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/body-image-slow`, { waitUntil: 'commit' });
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  await page.waitForTimeout(500);
+  expect(await centerLuminance(page)).toBeLessThan(0.2);
+});
+
+test('restores attributes stripped twice within one frame', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/light`);
+  await page.waitForTimeout(3500);
+  await page.evaluate(async () => {
+    const html = document.documentElement;
+    html.removeAttribute('data-dark-mode-ext');
+    await Promise.resolve();
+    if (!html.hasAttribute('data-dark-mode-ext')) throw new Error('not restored at once');
+    html.removeAttribute('data-dark-mode-ext');
+  });
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
 });
 
 for (const pathname of ['/body-hidden', '/body-contained']) {

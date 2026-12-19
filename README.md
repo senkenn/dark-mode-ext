@@ -31,6 +31,6 @@ pnpm build        # .output/chrome-mv3
 pnpm test:e2e     # builds, then runs Playwright against the built extension
 ```
 
-Install a build by loading `.output/chrome-mv3` from `chrome://extensions` with Developer mode on.
+Install a build by loading `.output/chrome-mv3` from `chrome://extensions` with Developer mode on. It needs Chrome 133 or later, which reads colors from attributes in CSS (`attr()` with `type(<color>)`).
 
 Built with [WXT](https://wxt.dev).

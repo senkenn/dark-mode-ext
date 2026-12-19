@@ -1,10 +1,11 @@
 import './style.css';
 
 const ATTR = 'data-dark-mode-ext';
-// Separate attributes so that switching them invalidates only html's own style, not the rules for its descendants.
+// Separate attributes so that switching them invalidates only html's or body's own style, not the rules for their descendants.
 const UNDER = 'data-dark-mode-ext-under';
+const BODY_UNDER = 'data-dark-mode-ext-body';
 const MEASURE = 'data-dark-mode-ext-measure';
-const OWN_ATTRIBUTES = [ATTR, UNDER, MEASURE];
+const OWN_ATTRIBUTES = [ATTR, UNDER, BODY_UNDER, MEASURE];
 const LOAD_WATCH_MS = 3000;
 const STYLE_SOURCES: MutationObserverInit = {
   childList: true,
@@ -20,7 +21,9 @@ const MEASURES_PER_FRAME = 3;
 // Computed colors keep their color space (e.g. oklch), so let a canvas convert them to sRGB.
 const ctx = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
 
-function luminance(color: string): { lum: number; alpha: number } {
+type Color = { rgb: [number, number, number]; alpha: number; lum: number };
+
+function parseColor(color: string): Color {
   ctx.clearRect(0, 0, 1, 1);
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, 1, 1);
@@ -29,10 +32,14 @@ function luminance(color: string): { lum: number; alpha: number } {
     const s = c / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   };
-  return { lum: 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b), alpha: a };
+  return { rgb: [r, g, b], alpha: a, lum: 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) };
 }
 
-type Root = { bg: { lum: number; alpha: number }; image: boolean };
+const overWhite = ({ rgb, alpha }: Color) =>
+  `rgb(${rgb.map((c) => Math.round((c * alpha + 255 * (255 - alpha)) / 255)).join(', ')})`;
+
+type Background = { bg: Color; image: boolean };
+type Measured = { root: Background; body: Background | null; propagates: boolean; text: Color };
 
 let switching = false;
 
@@ -41,51 +48,68 @@ function withoutTransitions(html: HTMLElement, change: () => void) {
     switching = true;
     setTimeout(() => (switching = false));
   }
-  void getComputedStyle(html).backgroundColor;
+  const flush = () => {
+    void getComputedStyle(html).backgroundColor;
+    if (document.body) void getComputedStyle(document.body).backgroundColor;
+  };
+  flush();
   html.setAttribute(MEASURE, '');
   change();
-  void getComputedStyle(html).backgroundColor;
+  flush();
   html.removeAttribute(MEASURE);
-}
-
-// The underlay overrides html's background color, so lift it to read the page's own.
-function readRoot(html: HTMLElement): Root {
-  const read = (): Root => {
-    const style = getComputedStyle(html);
-    return { bg: luminance(style.backgroundColor), image: style.backgroundImage !== 'none' };
-  };
-  if (!html.hasAttribute(UNDER)) return read();
-  let root!: Root;
-  withoutTransitions(html, () => {
-    html.removeAttribute(UNDER);
-    root = read();
-    html.setAttribute(UNDER, '');
-  });
-  return root;
 }
 
 const uncontained = (style: CSSStyleDeclaration) =>
   style.contain === 'none' && style.getPropertyValue('content-visibility') === 'visible';
 
-function decide(html: HTMLElement, root: Root): { dark: boolean; under: boolean } {
-  const body = document.body && getComputedStyle(document.body);
-  const bodyBg = body && luminance(body.backgroundColor);
-  const bodyImage = body !== null && body.backgroundImage !== 'none';
+// The underlays override the page's background colors, so lift them to read the page's own.
+function measure(html: HTMLElement): Measured {
+  const body = document.body;
+  const read = (): Measured => {
+    const root = getComputedStyle(html);
+    const own = body && getComputedStyle(body);
+    const background = (s: CSSStyleDeclaration) => ({
+      bg: parseColor(s.backgroundColor),
+      image: s.backgroundImage !== 'none',
+    });
+    return {
+      root: background(root),
+      body: own && background(own),
+      propagates: own !== null && !['none', 'contents'].includes(own.display) && uncontained(own) && uncontained(root),
+      text: parseColor((own ?? root).color),
+    };
+  };
+  const under = html.hasAttribute(UNDER);
+  const bodyUnder = body?.getAttribute(BODY_UNDER) ?? null;
+  if (!under && bodyUnder === null) return read();
+  let measured!: Measured;
+  withoutTransitions(html, () => {
+    html.removeAttribute(UNDER);
+    body?.removeAttribute(BODY_UNDER);
+    measured = read();
+    if (under) html.setAttribute(UNDER, '');
+    if (bodyUnder !== null) body!.setAttribute(BODY_UNDER, bodyUnder);
+  });
+  return measured;
+}
+
+type Decision = { mode: 'off' | 'invert'; under: boolean; bodyUnder: string | null };
+
+function decide({ root, body, propagates, text }: Measured): Decision {
+  let dark: boolean;
+  if (body && body.bg.alpha >= 230) dark = body.bg.lum < 0.2;
+  else if (root.bg.alpha >= 230) dark = root.bg.lum < 0.2;
+  else dark = text.lum > 0.5;
+  if (dark) return { mode: 'off', under: false, bodyUnder: null };
 
   // The root filter reaches html's own background and body's propagated one, but not the default canvas.
-  const propagates =
-    body !== null &&
-    !['none', 'contents'].includes(body.display) &&
-    uncontained(body) &&
-    uncontained(getComputedStyle(html));
-  const bodyCovers = propagates && (bodyBg?.alpha === 255 || bodyImage);
-  const under = !(root.bg.alpha === 255 || (root.bg.alpha === 0 && !root.image && bodyCovers));
-
-  let dark: boolean;
-  if (bodyBg && bodyBg.alpha >= 230) dark = bodyBg.lum < 0.2;
-  else if (root.bg.alpha >= 230) dark = root.bg.lum < 0.2;
-  else dark = luminance((body ?? getComputedStyle(html)).color).lum > 0.5;
-  return { dark, under };
+  if (root.bg.alpha === 255) return { mode: 'invert', under: false, bodyUnder: null };
+  const propagated = root.bg.alpha === 0 && !root.image && propagates && body !== null;
+  if (propagated && body.bg.alpha === 255) return { mode: 'invert', under: false, bodyUnder: null };
+  if (propagated && (body.bg.alpha > 0 || body.image)) {
+    return { mode: 'invert', under: false, bodyUnder: overWhite(body.bg) };
+  }
+  return { mode: 'invert', under: true, bodyUnder: null };
 }
 
 const isStyleNode = (n: Node) => n instanceof HTMLStyleElement || n instanceof HTMLLinkElement;
@@ -101,7 +125,12 @@ export default defineContentScript({
     const styleTexts = new WeakMap<Node, string | null>();
     const relevant = (r: MutationRecord) => {
       if (r.type === 'attributes') {
-        return r.target === document.documentElement || isStyleNode(r.target) || !!document.head?.contains(r.target);
+        return (
+          r.target === document.documentElement ||
+          r.target === document.body ||
+          isStyleNode(r.target) ||
+          !!document.head?.contains(r.target)
+        );
       }
       if (r.type === 'characterData') return r.target.parentNode instanceof HTMLStyleElement;
       if (r.target === document || r.target === document.documentElement || isStyleNode(r.target)) return true;
@@ -121,43 +150,54 @@ export default defineContentScript({
       styleTexts.set(r.target, text);
       return true;
     };
+
     let restoredInFrame = false;
+    let restoreDeferred = false;
+    const restore = () => {
+      if (applied()) return;
+      if (!restoredInFrame) {
+        restoredInFrame = true;
+        requestAnimationFrame(() => (restoredInFrame = false));
+        update(false);
+      } else if (!restoreDeferred) {
+        restoreDeferred = true;
+        requestAnimationFrame(() => {
+          restoreDeferred = false;
+          restore();
+        });
+      }
+    };
     const onMutations = (records: MutationRecord[]) => {
-      let measure = false;
+      let remeasure = false;
       let ownChanged = false;
       for (const r of records) {
         if (!changed(r)) continue;
         if (r.type === 'attributes' && OWN_ATTRIBUTES.includes(r.attributeName!)) ownChanged = true;
-        else if (relevant(r)) measure = true;
+        else if (relevant(r)) remeasure = true;
       }
-      if (measure) update(!switching);
-      else if (ownChanged && !applied(document.documentElement) && !restoredInFrame) {
-        restoredInFrame = true;
-        requestAnimationFrame(() => (restoredInFrame = false));
-        update(false);
-      }
+      if (remeasure) update(!switching);
+      else if (ownChanged) restore();
     };
     const observer = new MutationObserver(onMutations);
     const htmlObserver = new MutationObserver(onMutations);
-    // body's attributes cannot change html's own background, so they skip the measurement.
-    const bodyObserver = new MutationObserver(() => update(false));
+    const bodyObserver = new MutationObserver(onMutations);
 
-    const onRootChange = (e: Event) => {
-      if (e.target === document.documentElement) update(true);
-      else if (e.target === document.body) update(false);
-    };
+    const onRootChange = (e: Event) =>
+      (e.target === document.documentElement || e.target === document.body) && update(true);
     const onLoad = (e: Event) => {
       const t = e.target;
       const imports =
         t instanceof HTMLStyleElement && [...(t.sheet?.cssRules ?? [])].some((r) => r instanceof CSSImportRule);
       if (t instanceof HTMLLinkElement || imports) update(true);
     };
+    const onStateChange = () => update(true);
     const listen = () => {
       for (const type of ['transitionend', 'transitioncancel', 'animationend']) {
         document.addEventListener(type, onRootChange, true);
       }
       document.addEventListener('load', onLoad, true);
-      document.addEventListener('change', () => update(true), true);
+      document.addEventListener('change', onStateChange, true);
+      window.addEventListener('hashchange', onStateChange);
     };
 
     let watchUntil = Infinity;
@@ -181,6 +221,7 @@ export default defineContentScript({
     let observedBody: HTMLElement | null = null;
     const attach = () => {
       const { documentElement, body } = document;
+      const replaced = observedHtml !== documentElement || observedBody !== body;
       if (observedHtml !== documentElement) {
         observedHtml = documentElement;
         listen();
@@ -194,23 +235,31 @@ export default defineContentScript({
       if (observedBody !== body) {
         observedBody = body;
         bodyObserver.disconnect();
-        if (body) bodyObserver.observe(body, { attributes: true });
+        if (body) bodyObserver.observe(body, { attributes: true, attributeOldValue: true });
       }
+      return replaced;
     };
 
-    let root: Root | null = null;
-    let decided: { mode: string; under: boolean } | null = null;
-    const applied = (html: HTMLElement) =>
-      decided === null || (html.getAttribute(ATTR) === decided.mode && html.hasAttribute(UNDER) === decided.under);
+    let measured: Measured | null = null;
+    let decided: Decision | null = null;
+    const applied = () => {
+      const { documentElement: html, body } = document;
+      return (
+        decided === null ||
+        (html.getAttribute(ATTR) === decided.mode &&
+          html.hasAttribute(UNDER) === decided.under &&
+          (body?.getAttribute(BODY_UNDER) ?? null) === (body ? decided.bodyUnder : null))
+      );
+    };
     let measuresInFrame = 0;
     let deferred = false;
-    const update = (measure: boolean) => {
+    const update = (remeasure: boolean) => {
       const html = document.documentElement;
       if (!html) return;
-      attach();
-      if (measure || !root) {
+      const replaced = attach();
+      if (replaced || remeasure || !measured) {
         if (measuresInFrame++ === 0) requestAnimationFrame(() => (measuresInFrame = 0));
-        if (measuresInFrame <= MEASURES_PER_FRAME || !root) root = readRoot(html);
+        if (measuresInFrame <= MEASURES_PER_FRAME || !measured) measured = measure(html);
         else if (!deferred) {
           deferred = true;
           requestAnimationFrame(() => {
@@ -219,12 +268,21 @@ export default defineContentScript({
           });
         }
       }
-      const { dark, under } = decide(html, root!);
-      const mode = dark ? 'off' : 'invert';
-      decided = { mode, under };
-      if (html.hasAttribute(UNDER) !== under) withoutTransitions(html, () => html.toggleAttribute(UNDER, under));
-      if (html.getAttribute(ATTR) === mode) return;
-      html.setAttribute(ATTR, mode);
+      const decision = decide(measured!);
+      decided = decision;
+      const body = document.body;
+      if (
+        html.hasAttribute(UNDER) !== decision.under ||
+        (body && body.getAttribute(BODY_UNDER) !== decision.bodyUnder)
+      ) {
+        withoutTransitions(html, () => {
+          html.toggleAttribute(UNDER, decision.under);
+          if (decision.bodyUnder === null) body?.removeAttribute(BODY_UNDER);
+          else body?.setAttribute(BODY_UNDER, decision.bodyUnder);
+        });
+      }
+      if (html.getAttribute(ATTR) === decision.mode) return;
+      html.setAttribute(ATTR, decision.mode);
       for (const a of html.getAnimations({ subtree: true })) {
         if (a instanceof CSSTransition && ['filter', 'background-color'].includes(a.transitionProperty)) a.finish();
       }

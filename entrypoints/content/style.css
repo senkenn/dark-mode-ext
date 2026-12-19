@@ -7,7 +7,12 @@
     background-color: #fff !important;
   }
 
-  html[data-dark-mode-ext-measure] {
+  html[data-dark-mode-ext='invert'] body[data-dark-mode-ext-body] {
+    background-color: attr(data-dark-mode-ext-body type(<color>)) !important;
+  }
+
+  html[data-dark-mode-ext-measure],
+  html[data-dark-mode-ext-measure] body {
     transition-duration: 0s !important;
     transition-delay: 0s !important;
   }

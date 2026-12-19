@@ -6,5 +6,6 @@ export default defineConfig({
     description:
       "Darkens pages that stay light under the browser's dark mode, without flashing white and without touching sites that are already dark.",
     permissions: ['scripting', 'storage', 'tabs'],
+    minimum_chrome_version: '133',
   },
 });
