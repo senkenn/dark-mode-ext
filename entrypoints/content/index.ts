@@ -34,7 +34,13 @@ function luminance(color: string): { lum: number; alpha: number } {
 
 type Root = { bg: { lum: number; alpha: number }; image: boolean };
 
+let switching = false;
+
 function withoutTransitions(html: HTMLElement, change: () => void) {
+  if (!switching) {
+    switching = true;
+    setTimeout(() => (switching = false));
+  }
   void getComputedStyle(html).backgroundColor;
   html.setAttribute(MEASURE, '');
   change();
@@ -85,6 +91,15 @@ export default defineContentScript({
     if (!(document.documentElement instanceof HTMLHtmlElement)) return;
 
     const styleTexts = new WeakMap<Node, string | null>();
+    const relevant = (r: MutationRecord) => {
+      if (r.type === 'attributes') {
+        return r.target === document.documentElement || isStyleNode(r.target) || !!document.head?.contains(r.target);
+      }
+      if (r.type === 'characterData') return r.target.parentNode instanceof HTMLStyleElement;
+      if (r.target === document || r.target === document.documentElement || isStyleNode(r.target)) return true;
+      if (document.head?.contains(r.target)) return true;
+      return [...r.addedNodes, ...r.removedNodes].some(containsStyle);
+    };
     const changed = (r: MutationRecord) => {
       if (r.type === 'attributes') return r.oldValue !== (r.target as Element).getAttribute(r.attributeName!);
       if (r.type === 'characterData') return r.oldValue !== r.target.textContent;
@@ -95,18 +110,15 @@ export default defineContentScript({
       return true;
     };
     const observer = new MutationObserver((records) => {
-      const relevant = records.some((r) => {
-        if (!changed(r)) return false;
-        if (r.type === 'attributes') {
-          if (OWN_ATTRIBUTES.includes(r.attributeName!)) return false;
-          return r.target === document.documentElement || isStyleNode(r.target) || !!document.head?.contains(r.target);
-        }
-        if (r.type === 'characterData') return r.target.parentNode instanceof HTMLStyleElement;
-        if (r.target === document || r.target === document.documentElement || isStyleNode(r.target)) return true;
-        if (document.head?.contains(r.target)) return true;
-        return [...r.addedNodes, ...r.removedNodes].some(containsStyle);
-      });
-      if (relevant) update(true);
+      let measure = false;
+      let recheck = false;
+      for (const r of records) {
+        if (!changed(r)) continue;
+        if (r.type === 'attributes' && OWN_ATTRIBUTES.includes(r.attributeName!)) recheck = true;
+        else if (relevant(r)) measure = true;
+      }
+      if (measure) update(!switching);
+      else if (recheck) update(false);
     });
     // body's attributes cannot change html's own background, so they skip the measurement.
     const bodyObserver = new MutationObserver(() => update(false));
@@ -115,7 +127,12 @@ export default defineContentScript({
       if (e.target === document.documentElement) update(true);
       else if (e.target === document.body) update(false);
     };
-    const onLoad = (e: Event) => e.target instanceof Node && isStyleNode(e.target) && update(true);
+    const onLoad = (e: Event) => {
+      const t = e.target;
+      const imports =
+        t instanceof HTMLStyleElement && [...(t.sheet?.cssRules ?? [])].some((r) => r instanceof CSSImportRule);
+      if (t instanceof HTMLLinkElement || imports) update(true);
+    };
     const listen = () => {
       for (const type of ['transitionend', 'transitioncancel', 'animationend']) {
         document.addEventListener(type, onRootChange, true);

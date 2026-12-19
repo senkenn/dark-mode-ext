@@ -31,7 +31,9 @@ const PAGES: Record<string, string> = {
   '/meta-sync':
     '<meta name="theme-color" content="#fff"><p>meta sync</p><script>const m = document.querySelector("meta"); new MutationObserver(() => m.setAttribute("content", "#fff")).observe(document.documentElement, { attributes: true })</script>',
   '/style-sync':
-    '<style id="vars"></style><p>style sync</p><script>const v = document.getElementById("vars"); let n = 0; new MutationObserver(() => (v.textContent = ":root{--n:" + n++ + "}")).observe(document.documentElement, { attributes: true })</script>',
+    '<style id="vars"></style><p>style sync</p><script>const v = document.getElementById("vars"); window.runs = 0; new MutationObserver(() => (v.textContent = ":root{--n:" + window.runs++ + "}")).observe(document.documentElement, { attributes: true })</script>',
+  '/style-sync-same':
+    '<style id="vars"></style><p>style sync</p><script>const v = document.getElementById("vars"); window.runs = 0; new MutationObserver(() => { window.runs++; v.textContent = ":root{--n:0}"; }).observe(document.documentElement, { attributes: true })</script>',
   '/html-fade': '<style>html{opacity:0;transition:opacity 2s}html.in{opacity:1}</style><p>fade</p>',
   '/under-transition':
     '<style>html{transition:background-color .3s 1.5s}body.white{background:#fff}</style><body class="white"><p>under transition</p></body>',
@@ -385,6 +387,33 @@ for (const pathname of ['/meta-sync', '/style-sync']) {
     expect(responded).toBe('complete');
   });
 }
+
+for (const pathname of ['/style-sync', '/style-sync-same']) {
+  test(`settles with a page observer that rewrites a style on html attribute changes: ${pathname}`, async ({
+    ext: context,
+  }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}${pathname}`);
+    await page.waitForTimeout(3500);
+    await page.evaluate(() => document.head.append(document.createElement('style')));
+    await page.waitForTimeout(200);
+    const before = await page.evaluate(() => (window as unknown as { runs: number }).runs);
+    await page.waitForTimeout(1000);
+    const after = await page.evaluate(() => (window as unknown as { runs: number }).runs);
+    expect(after - before).toBeLessThan(5);
+  });
+}
+
+test('restores its attributes when the page removes them', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/light`);
+  await page.waitForTimeout(3500);
+  await page.evaluate(() => {
+    for (const { name } of [...document.documentElement.attributes]) document.documentElement.removeAttribute(name);
+  });
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  expect(await centerLuminance(page)).toBeLessThan(0.2);
+});
 
 test('lets a running transition on html finish', async ({ ext: context }) => {
   const page = await context.newPage();
