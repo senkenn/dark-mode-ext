@@ -14,6 +14,9 @@ importers:
       '@types/chrome':
         specifier: ^0.3.10
         version: 0.3.10
+      '@types/dom-navigation':
+        specifier: ^1.0.7
+        version: 1.0.7
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -309,6 +312,9 @@ packages:
 
   '@types/chrome@0.3.10':
     resolution: {integrity: sha512-hDbSZEGS5M89m2NiUliZNYjaLE9f2cKuJnjlk3gVMwtvTNvPA3xm3K8t0Pa6V5X9xsrvqJz3A5lGqUdaccoslw==}
+
+  '@types/dom-navigation@1.0.7':
+    resolution: {integrity: sha512-Di4W+i2faYquHUnyWUg3bBQp5pTNvjDDA7mIYfD/1WlLgan6sKkeVjGbdL78K0CuNEk5Pfc/c0rfelwkz10mnQ==}
 
   '@types/estree@1.0.11':
     resolution: {integrity: sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==}
@@ -2118,6 +2124,8 @@ snapshots:
   '@types/chrome@0.3.10':
     dependencies:
       '@types/har-format': 1.2.16
+
+  '@types/dom-navigation@1.0.7': {}
 
   '@types/estree@1.0.11': {}
 

@@ -300,6 +300,6 @@ export default defineContentScript({
     document.documentElement.setAttribute(UNDER, '');
     attach();
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', measureBeforePaint);
-    navigation.addEventListener('currententrychange', measureBeforePaint);
+    window.navigation.addEventListener('currententrychange', measureBeforePaint);
   },
 });
