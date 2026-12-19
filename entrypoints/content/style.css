@@ -1,6 +1,7 @@
 @media screen {
+  /* contrast(0.78) turns white into #1c1c1c and black into #e3e3e3, the shades of common dark themes. */
   html[data-dark-mode-ext='invert'] {
-    filter: invert(1) hue-rotate(180deg) !important;
+    filter: invert(1) hue-rotate(180deg) contrast(0.78) !important;
   }
 
   html[data-dark-mode-ext='invert'][data-dark-mode-ext-under] {
@@ -17,8 +18,9 @@
     transition-delay: 0s !important;
   }
 
+  /* Undoes the root filter; only the darkest and lightest shades stay clamped to its range. */
   html[data-dark-mode-ext='invert'] :is(img, video, canvas, iframe, embed, object, image) {
-    filter: invert(1) hue-rotate(180deg) !important;
+    filter: contrast(1.2821) invert(1) hue-rotate(180deg) !important;
   }
 
   html[data-dark-mode-ext='invert'] iframe {
@@ -26,12 +28,12 @@
   }
 
   html[data-dark-mode-ext='invert'] :is(:modal, :popover-open, :fullscreen) {
-    filter: invert(1) hue-rotate(180deg) !important;
+    filter: invert(1) hue-rotate(180deg) contrast(0.78) !important;
   }
 
   /* A fullscreen backdrop is black by default and is left as it is. */
   html[data-dark-mode-ext='invert'] :is(dialog:modal, :popover-open)::backdrop {
-    filter: invert(1) hue-rotate(180deg) !important;
+    filter: invert(1) hue-rotate(180deg) contrast(0.78) !important;
   }
 
   html[data-dark-mode-ext='invert'] :is(img, video, canvas, iframe, embed, object, image):fullscreen {

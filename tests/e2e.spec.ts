@@ -49,6 +49,8 @@ const PAGES: Record<string, string> = {
     '<style>body{min-height:100vh;margin:0}html.dark body{background:#111;color:#eee}</style><input type="checkbox" id="t" onchange="document.documentElement.classList.toggle(\'dark\', this.checked)">',
   '/load-css':
     '<link rel="stylesheet" href="/very-slow-dark.css" media="print" onload="this.media=\'all\'"><p>loadCSS</p>',
+  '/canvas-tones':
+    '<style>body{margin:0}canvas{display:block}</style><canvas width="200" height="100"></canvas><script>const c = document.querySelector("canvas").getContext("2d"); c.fillStyle = "#404040"; c.fillRect(0, 0, 100, 100); c.fillStyle = "#c0c0c0"; c.fillRect(100, 0, 100, 100);</script>',
   '/strip':
     '<p>strip</p><script>const h = document.documentElement; new MutationObserver(() => { if (h.hasAttribute("data-dark-mode-ext")) h.removeAttribute("data-dark-mode-ext"); }).observe(h, { attributes: true })</script>',
   '/body-hidden': '<style>body{background:#fff;display:none}</style><p>hidden</p>',
@@ -386,6 +388,23 @@ test('shows a transparent iframe with its original light look instead of dark on
   expect(await centerLuminance(page)).toBeGreaterThan(0.8);
 });
 
+test('darkens white to the shade of common dark themes, not to black', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/light`);
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  const [r] = await pixel(page, 300, 300);
+  expect(r).toBeGreaterThanOrEqual(24);
+  expect(r).toBeLessThanOrEqual(32);
+});
+
+test('keeps the mid tones of images', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/canvas-tones`);
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  expect(Math.abs((await pixel(page, 50, 50))[0]! - 0x40)).toBeLessThan(4);
+  expect(Math.abs((await pixel(page, 150, 50))[0]! - 0xc0)).toBeLessThan(4);
+});
+
 test('inverts a background image on body instead of hiding it', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/body-gradient`);
@@ -395,7 +414,7 @@ test('inverts a background image on body instead of hiding it', async ({ ext: co
     const png = PNG.sync.read(await page.screenshot({ clip: { x: width / 2, y, width: 1, height: 1 } }));
     return png.data[0]! / 255;
   };
-  expect(await at(2)).toBeLessThan(0.1);
+  expect(await at(2)).toBeLessThan(0.15);
   expect(await at(height - 2)).toBeGreaterThan(0.3);
 });
 
