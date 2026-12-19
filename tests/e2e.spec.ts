@@ -43,6 +43,8 @@ const PAGES: Record<string, string> = {
   '/body-image-slow': '<style>body{background-image:url(/slow.png)}</style><p>slow image</p>',
   '/target-theme':
     '<style>body{min-height:100vh;margin:0}body:has(#dark:target){background:#111;color:#eee}</style><a href="#dark" id="dark">dark</a>',
+  '/media-background':
+    '<style>html{background:#fff}@media (max-width:600px){html{background:transparent}}</style><p>media</p>',
   '/strip':
     '<p>strip</p><script>const h = document.documentElement; new MutationObserver(() => { if (h.hasAttribute("data-dark-mode-ext")) h.removeAttribute("data-dark-mode-ext"); }).observe(h, { attributes: true })</script>',
   '/body-hidden': '<style>body{background:#fff;display:none}</style><p>hidden</p>',
@@ -438,6 +440,17 @@ test('keeps the canvas dark while a body background image is still loading', asy
   await page.goto(`${origin('light.test')}/body-image-slow`, { waitUntil: 'commit' });
   await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
   await page.waitForTimeout(500);
+  expect(await centerLuminance(page)).toBeLessThan(0.2);
+});
+
+test('re-checks when a resize switches html\'s background through a media query', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(`${origin('light.test')}/media-background`);
+  await expect(page.locator('html')).not.toHaveAttribute(UNDER);
+  await page.waitForTimeout(3500);
+  await page.setViewportSize({ width: 500, height: 600 });
+  await expect(page.locator('html')).toHaveAttribute(UNDER);
   expect(await centerLuminance(page)).toBeLessThan(0.2);
 });
 

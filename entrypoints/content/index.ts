@@ -198,6 +198,7 @@ export default defineContentScript({
       document.addEventListener('load', onLoad, true);
       document.addEventListener('change', onStateChange, true);
       window.addEventListener('hashchange', onStateChange);
+      window.addEventListener('resize', onStateChange);
     };
 
     let watchUntil = Infinity;
