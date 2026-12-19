@@ -19,7 +19,8 @@ Known limitations:
 - A page whose dark background is set only on a wrapper element inside `body` is judged light and inverted.
 - Iframes keep their original look, so a light iframe stays light on an inverted page.
 - Inside an inverted modal dialog, popover or fullscreen element, `position: fixed` is relative to that element instead of the viewport, because a filter makes the element the containing block.
-- Theme switches made only through the CSS object model after the page has loaded (`insertRule`, `adoptedStyleSheets`, a `<style>` element's `disabled` property) are not followed until the next change the extension can see.
+- Theme switches made only through the CSS object model after the page has loaded (`insertRule`, `adoptedStyleSheets`, a `<style>` element's `disabled` property) are not followed until the next change the extension can see. The same goes for a checkbox checked by a script, since no event fires.
+- While `html` itself has an opacity below 1 (for example a page that fades in from `html { opacity: 0 }`), the browser's white default canvas shows through. Only `color-scheme` changes that canvas, and it also changes the page's default text and form colors.
 
 ## Development
 

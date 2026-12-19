@@ -39,6 +39,12 @@ const PAGES: Record<string, string> = {
     '<style>html{transition:background-color .3s 1.5s}body.white{background:#fff}</style><body class="white"><p>under transition</p></body>',
   '/body-link':
     '<p>body link</p><link id="dark" rel="stylesheet" href="/dark-now.css" media="not all">',
+  '/strip':
+    '<p>strip</p><script>const h = document.documentElement; new MutationObserver(() => { if (h.hasAttribute("data-dark-mode-ext")) h.removeAttribute("data-dark-mode-ext"); }).observe(h, { attributes: true })</script>',
+  '/body-hidden': '<style>body{background:#fff;display:none}</style><p>hidden</p>',
+  '/body-contained': '<style>body{background:#fff;contain:paint;height:50px}</style><p>contained</p>',
+  '/checkbox-theme':
+    '<style>body{min-height:100vh;margin:0}body:has(#dm:checked){background:#111;color:#eee}</style><label><input type="checkbox" id="dm">dark</label>',
   '/body-gradient-short': '<style>html{height:100%}body{background:linear-gradient(#fff,#888)}</style><p>x</p>',
   '/transition-all': '<style>*{transition:all .6s}</style><body style="background:#121212;color:#eee"><p>x</p></body>',
   '/backdrop':
@@ -210,6 +216,42 @@ test.describe('theme switches after the load watch ends', () => {
     await expect(html).toHaveAttribute(ATTR, 'off');
   });
 
+  test('a theme switched by a checkbox through :has', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/checkbox-theme`);
+    await page.waitForTimeout(3500);
+    await page.click('#dm');
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+  });
+
+  test('a style rewritten through its text node and then back through textContent', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/light`);
+    await page.waitForTimeout(3500);
+    await page.evaluate(() => {
+      const style = document.createElement('style');
+      style.id = 'theme';
+      document.head.append(style);
+      style.textContent = 'body{background:#fff}';
+    });
+    await page.evaluate(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+      (document.getElementById('theme')!.firstChild as Text).data = 'body{background:#111;color:#eee}';
+    });
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+    await page.evaluate(() => (document.getElementById('theme')!.textContent = 'body{background:#fff}'));
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  });
+
+  test('a style placed directly under html and written later', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/light`);
+    const style = await page.evaluateHandle(() => document.documentElement.appendChild(document.createElement('style')));
+    await page.waitForTimeout(3500);
+    await style.evaluate((s) => (s.textContent = 'body{background:#111;color:#eee}'));
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+  });
+
   test('a link inside body toggled by media', async ({ ext: context }) => {
     const page = await context.newPage();
     await page.goto(`${origin('light.test')}/body-link`);
@@ -343,6 +385,26 @@ test('decides before the frame in which the page switched its theme', async ({ e
   );
   expect(attr).toBe('off');
 });
+
+test('does not hang when the page strips our attribute in answer to every restore', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/strip`, { waitUntil: 'commit' });
+  await page.waitForTimeout(1000);
+  const responded = await Promise.race([
+    page.evaluate(() => document.readyState),
+    new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000)),
+  ]);
+  expect(responded).toBe('complete');
+});
+
+for (const pathname of ['/body-hidden', '/body-contained']) {
+  test(`keeps the canvas dark when body's background does not reach it: ${pathname}`, async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}${pathname}`);
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+    expect(await centerLuminance(page)).toBeLessThan(0.2);
+  });
+}
 
 test('a transition on html\'s background neither shows white nor keeps re-checking', async ({ ext: context }) => {
   const page = await context.newPage();
