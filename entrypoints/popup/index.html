@@ -2,12 +2,23 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Default Popup Title</title>
+    <title>Dark Mode Ext</title>
     <meta name="manifest.type" content="browser_action" />
+    <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <div id="app"></div>
+    <section id="current">
+      <p>Current site: <code id="host"></code></p>
+      <p id="status"></p>
+      <button id="toggle" type="button"></button>
+    </section>
+    <form id="add">
+      <input id="domain" placeholder="example.com" autocomplete="off" />
+      <button type="submit">Exclude</button>
+    </form>
+    <p id="error" role="alert"></p>
+    <p class="hint">Excluding a domain also excludes all of its subdomains.</p>
+    <ul id="list"></ul>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

@@ -1,4 +1,10 @@
 import { defineConfig } from 'wxt';
 
-// See https://wxt.dev/api/reference/wxt/interfaces/inlineconfig.html
-export default defineConfig({});
+export default defineConfig({
+  manifest: {
+    name: 'Dark Mode Ext',
+    description:
+      "Darkens pages that stay light under the browser's dark mode, without flashing white and without touching sites that are already dark.",
+    permissions: ['scripting', 'storage', 'tabs'],
+  },
+});

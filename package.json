@@ -1,8 +1,8 @@
 {
-  "name": "wxt-starter",
+  "name": "dark-mode-ext",
   "version": "0.0.0",
   "private": true,
-  "description": "manifest.json description",
+  "description": "Darkens pages that stay light under the browser's dark mode",
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -12,12 +12,19 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
     "compile": "tsc --noEmit",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "test:e2e": "wxt build && playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "@types/pngjs": "^6.0.5",
+    "pngjs": "^7.0.0",
     "typescript": "^5.9.3",
     "vite": "^8.1.5",
     "web-ext": "^10.5.0",
     "wxt": "^0.21.3"
-  }
+  },
+  "license": "MIT"
 }

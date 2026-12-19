@@ -1,0 +1,29 @@
+# Dark Mode Ext
+
+A browser extension that darkens the pages your browser's dark mode leaves light.
+
+- **Sites with their own dark mode are left alone.** Set your browser (or OS) appearance to dark; sites that support `prefers-color-scheme` turn dark by themselves, and the extension only inverts pages that stay light.
+- **No white flash.** The page is inverted from `document_start`, and while it loads the extension re-checks the page's own colors before every frame, so neither a white page nor an inverted dark page is ever painted.
+- **Excluded domains.** Excluding `example.com` also excludes every subdomain. Excluded sites never get the content script at all.
+
+## How a page is judged
+
+1. The opaque background color of `body`, then of `html`: dark if its relative luminance is below 0.2.
+2. Without either, the text color: light default text means the page opted into a dark color scheme.
+
+Light pages are inverted with `filter: invert(1) hue-rotate(180deg)` on `html`; images, videos, canvases and iframes are inverted back.
+
+Known limitation: CSS background images on light pages are inverted.
+
+## Development
+
+```sh
+pnpm install
+pnpm dev          # Chrome with the extension and hot reload
+pnpm build        # .output/chrome-mv3
+pnpm test:e2e     # builds, then runs Playwright against the built extension
+```
+
+Install a build by loading `.output/chrome-mv3` from `chrome://extensions` with Developer mode on.
+
+Built with [WXT](https://wxt.dev).

@@ -1,25 +1,56 @@
-import './style.css';
-import wxtLogo from '/wxt.svg';
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-import typescriptLogo from '@/assets/typescript.svg';
-import { setupCounter } from '@/components/counter';
+const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+const url = tab?.url ? new URL(tab.url) : null;
+const host = url && /^https?:$/.test(url.protocol) ? url.hostname : null;
 
-document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
-  <div>
-    <a href="https://wxt.dev" target="_blank">
-      <img src="${wxtLogo}" class="logo" alt="WXT logo" />
-    </a>
-    <a href="https://www.typescriptlang.org/" target="_blank">
-      <img src="${typescriptLogo}" class="logo vanilla" alt="TypeScript logo" />
-    </a>
-    <h1>WXT + TypeScript</h1>
-    <div class="card">
-      <button id="counter" type="button"></button>
-    </div>
-    <p class="read-the-docs">
-      Click on the WXT and TypeScript logos to learn more
-    </p>
-  </div>
-`;
+async function save(next: string[]) {
+  const before = await excludedDomains.getValue();
+  await excludedDomains.setValue(next);
+  // The registered content script only changes for new page loads.
+  if (host && tab?.id != null && isExcluded(host, before) !== isExcluded(host, next)) {
+    await browser.tabs.reload(tab.id);
+  }
+  render(next);
+}
 
-setupCounter(document.querySelector<HTMLButtonElement>('#counter')!);
+function render(domains: string[]) {
+  $('host').textContent = host ?? '(not a web page)';
+  const toggle = $<HTMLButtonElement>('toggle');
+  const matched = host ? domains.filter((d) => isExcluded(host, [d])) : [];
+  $('status').textContent = !host ? '' : matched.length ? `Excluded by ${matched.join(', ')}` : 'Darkened';
+  toggle.hidden = !host;
+  toggle.textContent = matched.length ? 'Darken this site' : `Exclude ${host}`;
+  toggle.onclick = () =>
+    save(matched.length ? domains.filter((d) => !matched.includes(d)) : [...domains, host!]);
+
+  $('list').replaceChildren(
+    ...domains.map((d) => {
+      const li = document.createElement('li');
+      const name = document.createElement('code');
+      name.textContent = d;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.onclick = () => save(domains.filter((x) => x !== d));
+      li.append(name, remove);
+      return li;
+    }),
+  );
+}
+
+$<HTMLFormElement>('add').onsubmit = async (e) => {
+  e.preventDefault();
+  const input = $<HTMLInputElement>('domain');
+  const domain = normalizeDomain(input.value);
+  if (!domain) {
+    $('error').textContent = 'Enter a domain such as example.com.';
+    return;
+  }
+  $('error').textContent = '';
+  input.value = '';
+  const domains = await excludedDomains.getValue();
+  if (!domains.includes(domain)) await save([...domains, domain]);
+};
+
+render(await excludedDomains.getValue());
