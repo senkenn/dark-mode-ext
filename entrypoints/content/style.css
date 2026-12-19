@@ -3,16 +3,6 @@
     filter: invert(1) hue-rotate(180deg) !important;
   }
 
-  /* The root filter does not reach a canvas painted from body's background or the default white;
-     a background of html's own is painted inside it. */
-  html[data-dark-mode-ext='invert-canvas'] {
-    background-image: linear-gradient(#fff, #fff) !important;
-    background-size: auto !important;
-    background-repeat: repeat !important;
-    background-position: 0 0 !important;
-    background-clip: border-box !important;
-  }
-
   html[data-dark-mode-ext='invert-under'] {
     background-color: #fff !important;
   }

@@ -1,7 +1,7 @@
 import './style.css';
 
 const ATTR = 'data-dark-mode-ext';
-type Mode = 'off' | 'invert' | 'invert-canvas' | 'invert-under';
+type Mode = 'off' | 'invert' | 'invert-under';
 const LOAD_WATCH_MS = 3000;
 const HEAD_ATTRIBUTES = ['media', 'disabled', 'href', 'rel', 'content', 'type'];
 
@@ -21,19 +21,27 @@ function luminance(color: string): { lum: number; alpha: number } {
 }
 
 function decide(html: HTMLElement): Mode {
-  const current = html.getAttribute(ATTR);
+  // The underlay overrides html's background color, so read the page's own while keeping the filter.
+  const underlaid = html.getAttribute(ATTR) === 'invert-under';
+  if (underlaid) html.setAttribute(ATTR, 'invert-measure');
   const root = getComputedStyle(html);
   const body = document.body && getComputedStyle(document.body);
+  const rootBg = luminance(root.backgroundColor);
+  const rootImage = root.backgroundImage !== 'none';
   const bodyBg = body && luminance(body.backgroundColor);
-  // Each invert mode overrides one of html's background properties, so that one is not the page's own.
-  const rootBg = current === 'invert-under' ? null : luminance(root.backgroundColor);
-  const ownImage = current !== 'invert-canvas' && root.backgroundImage !== 'none';
-  const invert: Mode = rootBg?.alpha === 255 ? 'invert' : ownImage ? 'invert-under' : 'invert-canvas';
+  const bodyImage = body !== null && body.backgroundImage !== 'none';
+  const text = luminance((body ?? root).color);
+  if (underlaid) html.setAttribute(ATTR, 'invert-under');
+
+  // The root filter reaches html's own background and body's propagated one, but not the default canvas.
+  const bodyCovers = bodyBg?.alpha === 255 || bodyImage;
+  const canvasCovered = rootBg.alpha === 255 || (rootBg.alpha === 0 && !rootImage && bodyCovers);
+  const invert: Mode = canvasCovered ? 'invert' : 'invert-under';
 
   let dark: boolean;
   if (bodyBg && bodyBg.alpha >= 230) dark = bodyBg.lum < 0.2;
-  else if (rootBg && rootBg.alpha >= 230) dark = rootBg.lum < 0.2;
-  else dark = luminance((body ?? root).color).lum > 0.5;
+  else if (rootBg.alpha >= 230) dark = rootBg.lum < 0.2;
+  else dark = text.lum > 0.5;
   return dark ? 'off' : invert;
 }
 
@@ -55,12 +63,12 @@ export default defineContentScript({
         if (document.head?.contains(r.target)) return true;
         return [...r.addedNodes, ...r.removedNodes].some(containsStyle);
       });
-      if (relevant) schedule();
+      if (relevant) update();
     });
 
     const onRootChange = (e: Event) =>
-      (e.target === document.documentElement || e.target === document.body) && schedule();
-    const onLoad = (e: Event) => e.target instanceof Node && isStyleNode(e.target) && schedule();
+      (e.target === document.documentElement || e.target === document.body) && update();
+    const onLoad = (e: Event) => e.target instanceof Node && isStyleNode(e.target) && update();
     const listen = () => {
       for (const type of ['transitionend', 'transitioncancel', 'animationend']) {
         document.addEventListener(type, onRootChange, true);
@@ -113,26 +121,17 @@ export default defineContentScript({
       const html = document.documentElement;
       if (!html) return;
       attach();
+      const before = html.getAttribute(ATTR);
       const mode = decide(html);
-      if (html.getAttribute(ATTR) === mode) return;
-      html.setAttribute(ATTR, mode);
-      for (const a of html.getAnimations({ subtree: true })) {
-        if (a instanceof CSSTransition && ['filter', 'background-image'].includes(a.transitionProperty)) a.finish();
+      if (before !== mode) html.setAttribute(ATTR, mode);
+      if (before === mode && before !== 'invert-under') return;
+      for (const a of html.getAnimations({ subtree: before !== mode })) {
+        if (a instanceof CSSTransition && ['filter', 'background-color'].includes(a.transitionProperty)) a.finish();
       }
     };
 
-    let pending = false;
-    const schedule = () => {
-      if (pending) return;
-      pending = true;
-      requestAnimationFrame(() => {
-        pending = false;
-        update();
-      });
-    };
-
-    document.documentElement.setAttribute(ATTR, 'invert-canvas');
+    document.documentElement.setAttribute(ATTR, 'invert-under');
     attach();
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', schedule);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', update);
   },
 });
