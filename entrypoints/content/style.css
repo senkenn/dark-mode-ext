@@ -1,0 +1,27 @@
+@media screen {
+  html[data-dark-mode-ext^='invert'] {
+    filter: invert(1) hue-rotate(180deg) !important;
+  }
+
+  /* The root filter does not reach a canvas painted from body's background or the default white;
+     a background of html's own is painted inside it. */
+  html[data-dark-mode-ext='invert-canvas'] {
+    background-image: linear-gradient(#fff, #fff) !important;
+  }
+
+  html[data-dark-mode-ext^='invert'] :is(img, video, canvas, iframe, embed, object, image) {
+    filter: invert(1) hue-rotate(180deg) !important;
+  }
+
+  html[data-dark-mode-ext^='invert'] iframe {
+    background-color: #fff !important;
+  }
+
+  html[data-dark-mode-ext^='invert'] :is(:modal, :popover-open, :fullscreen) {
+    filter: invert(1) hue-rotate(180deg) !important;
+  }
+
+  html[data-dark-mode-ext^='invert'] :is(img, video, canvas, iframe, embed, object, image):fullscreen {
+    filter: none !important;
+  }
+}

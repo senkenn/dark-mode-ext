@@ -19,6 +19,10 @@ const PAGES: Record<string, string> = {
   '/late-theme':
     '<style>body{transition:background-color .4s}body[data-theme=dark]{background:#111;color:#eee}</style><p>late theme</p>',
   '/style-rewrite': '<style id="theme"></style><p>style rewrite</p>',
+  '/late-switches': '<link id="dark" rel="stylesheet" href="/dark-now.css" media="not all"><p>late switches</p>',
+  '/iframe':
+    '<iframe srcdoc="<p>transparent frame</p>" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>',
+  '/body-gradient': '<style>body{margin:0;min-height:100vh;background:linear-gradient(#fff,#999) fixed}</style>',
   // The dark stylesheet arrives late and does not block rendering.
   '/late-dark':
     '<link rel="stylesheet" href="/dark.css" media="print" onload="this.media=\'all\'"><p>late dark</p>',
@@ -56,6 +60,16 @@ const test = base.extend<{}, { ext: BrowserContext; sw: Worker }>({
 test.beforeAll(async () => {
   server = createServer((req, res) => {
     const url = new URL(req.url!, 'http://x');
+    if (url.pathname === '/dark-now.css') {
+      res.writeHead(200, { 'content-type': 'text/css' });
+      res.end('body { background: #121212; color: #eee; }');
+      return;
+    }
+    if (url.pathname === '/feed.xml') {
+      res.writeHead(200, { 'content-type': 'application/xml' });
+      res.end('<rss version="2.0"><channel><title>feed</title></channel></rss>');
+      return;
+    }
     if (url.pathname === '/dark.css') {
       setTimeout(() => {
         res.writeHead(200, { 'content-type': 'text/css' });
@@ -98,7 +112,7 @@ test.beforeEach(async ({ sw: worker }) => setExcluded(worker, []));
 test('inverts a light page without adding nodes to it', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/light`);
-  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  await expect(page.locator('html')).toHaveAttribute(ATTR, /^invert/);
   expect(await centerLuminance(page)).toBeLessThan(0.2);
   expect(await page.evaluate(() => [...document.documentElement.children].map((e) => e.tagName))).toEqual([
     'HEAD',
@@ -109,7 +123,7 @@ test('inverts a light page without adding nodes to it', async ({ ext: context })
 test('inverts a modal dialog, which is painted outside the root filter', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/dialog`);
-  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  await expect(page.locator('html')).toHaveAttribute(ATTR, /^invert/);
   expect(await centerLuminance(page)).toBeLessThan(0.2);
 });
 
@@ -121,7 +135,7 @@ test('keeps darkening after document.open replaces the document', async ({ ext: 
     document.write('<!doctype html><p>rewritten</p>');
     document.close();
   });
-  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  await expect(page.locator('html')).toHaveAttribute(ATTR, /^invert/);
   expect(await centerLuminance(page)).toBeLessThan(0.2);
 });
 
@@ -135,6 +149,33 @@ test.describe('theme switches after the load watch ends', () => {
     await page.evaluate(() => document.body.setAttribute('data-theme', 'dark'));
     await expect.poll(() => centerLuminance(page)).toBeLessThan(0.2);
     await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+  });
+
+  test('stylesheets toggled by media or disabled, or added inside body', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/late-switches`);
+    await page.waitForTimeout(3500);
+    const html = page.locator('html');
+    await expect(html).toHaveAttribute(ATTR, 'invert-canvas');
+
+    await page.evaluate(() => ((document.getElementById('dark') as HTMLLinkElement).media = 'all'));
+    await expect(html).toHaveAttribute(ATTR, 'off');
+    await page.evaluate(() => ((document.getElementById('dark') as HTMLLinkElement).disabled = true));
+    await expect(html).toHaveAttribute(ATTR, 'invert-canvas');
+    await page.evaluate(() => {
+      const style = document.createElement('style');
+      style.textContent = 'body { background: #111; color: #eee; }';
+      document.body.append(style);
+    });
+    await expect(html).toHaveAttribute(ATTR, 'off');
+  });
+
+  test('the page replacing its adopted stylesheets', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/light`);
+    await page.waitForTimeout(3500);
+    await page.evaluate(() => (document.adoptedStyleSheets = [new CSSStyleSheet()]));
+    expect(await centerLuminance(page)).toBeLessThan(0.2);
   });
 
   test('rewriting an existing style element', async ({ ext: context }) => {
@@ -157,10 +198,36 @@ for (const pathname of ['/dark', '/dark-oklch', '/color-scheme']) {
   });
 }
 
+test('shows a transparent iframe with its original light look instead of dark on dark', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/iframe`);
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert-canvas');
+  expect(await centerLuminance(page)).toBeGreaterThan(0.8);
+});
+
+test('inverts a background image on body instead of hiding it', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/body-gradient`);
+  await expect(page.locator('html')).toHaveAttribute(ATTR, /^invert/);
+  const { width, height } = page.viewportSize()!;
+  const at = async (y: number) => {
+    const png = PNG.sync.read(await page.screenshot({ clip: { x: width / 2, y, width: 1, height: 1 } }));
+    return png.data[0]! / 255;
+  };
+  expect(await at(2)).toBeLessThan(0.1);
+  expect(await at(height - 2)).toBeGreaterThan(0.3);
+});
+
+test('leaves XML documents untouched', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/feed.xml`);
+  expect(await page.evaluate(() => document.documentElement.hasAttribute('data-dark-mode-ext'))).toBe(false);
+});
+
 test('ignores a semi-transparent overlay when judging the page', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/modal`);
-  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert-canvas');
 });
 
 test('never paints a light frame while a dark stylesheet loads late', async ({ ext: context }) => {
@@ -182,7 +249,7 @@ test('excludes a domain together with its subdomains only', async ({ ext: contex
     await expect(page.locator('html')).not.toHaveAttribute(ATTR);
   }
   await page.goto(`${origin('notexcluded.test')}/light`);
-  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  await expect(page.locator('html')).toHaveAttribute(ATTR, /^invert/);
 });
 
 test('excludes IP addresses and single-label hosts', async ({ ext: context, sw: worker }) => {
@@ -197,7 +264,7 @@ test('excludes IP addresses and single-label hosts', async ({ ext: context, sw: 
 test('does not invert when printing', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/light`);
-  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  await expect(page.locator('html')).toHaveAttribute(ATTR, /^invert/);
   await page.emulateMedia({ media: 'print' });
   expect(await centerLuminance(page)).toBeGreaterThan(0.8);
 });

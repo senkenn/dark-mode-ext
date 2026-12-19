@@ -1,23 +1,14 @@
+import './style.css';
+
 const ATTR = 'data-dark-mode-ext';
-const INVERT = 'invert(1) hue-rotate(180deg)';
-// The root filter does not reach the canvas, so the canvas color is repainted as a bottom layer inside it.
-const MEDIA = 'img, video, canvas, iframe, embed, object, image';
-const css = (canvas: string) => `@media screen {
-html[${ATTR}="invert"] { filter: ${INVERT} !important; }
-html[${ATTR}="invert"] :is(${MEDIA}) { filter: ${INVERT} !important; }
-html[${ATTR}="invert"] :is(:modal, :popover-open, :fullscreen) { filter: ${INVERT} !important; }
-html[${ATTR}="invert"] :is(${MEDIA}):fullscreen { filter: none !important; }
-html[${ATTR}="invert"]::before {
-  content: "" !important; position: fixed !important; inset: 0 !important;
-  z-index: -2147483648 !important; pointer-events: none !important; background: ${canvas} !important;
-}
-}`;
+type Mode = 'off' | 'invert' | 'invert-canvas';
 const LOAD_WATCH_MS = 3000;
+const HEAD_ATTRIBUTES = ['media', 'disabled', 'href', 'rel', 'content', 'type'];
 
 // Computed colors keep their color space (e.g. oklch), so let a canvas convert them to sRGB.
 const ctx = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
 
-function luminance(color: string): { lum: number; opaque: boolean } {
+function luminance(color: string): { lum: number; alpha: number } {
   ctx.clearRect(0, 0, 1, 1);
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, 1, 1);
@@ -26,36 +17,41 @@ function luminance(color: string): { lum: number; opaque: boolean } {
     const s = c / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   };
-  return { lum: 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b), opaque: a >= 230 };
+  return { lum: 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b), alpha: a };
 }
 
-function inspect(html: HTMLElement): { dark: boolean; canvas: string } {
+function decide(html: HTMLElement): Mode {
   const root = getComputedStyle(html);
   const body = document.body && getComputedStyle(document.body);
   const bodyBg = body && luminance(body.backgroundColor);
   const rootBg = luminance(root.backgroundColor);
-  const canvas = rootBg.opaque ? 'transparent' : bodyBg?.opaque ? body!.backgroundColor : '#fff';
-  if (bodyBg?.opaque) return { dark: bodyBg.lum < 0.2, canvas };
-  if (rootBg.opaque) return { dark: rootBg.lum < 0.2, canvas };
-  return { dark: luminance((body ?? root).color).lum > 0.5, canvas };
+  // While in invert-canvas the image is ours; html's own image is only read in the other modes.
+  const ownImage = html.getAttribute(ATTR) !== 'invert-canvas' && root.backgroundImage !== 'none';
+  const invert: Mode = rootBg.alpha > 0 || ownImage ? 'invert' : 'invert-canvas';
+
+  let dark: boolean;
+  if (bodyBg && bodyBg.alpha >= 230) dark = bodyBg.lum < 0.2;
+  else if (rootBg.alpha >= 230) dark = rootBg.lum < 0.2;
+  else dark = luminance((body ?? root).color).lum > 0.5;
+  return dark ? 'off' : invert;
 }
+
+const isStyleNode = (n: Node) => n instanceof HTMLStyleElement || n instanceof HTMLLinkElement;
 
 export default defineContentScript({
   matches: ['<all_urls>'],
   registration: 'runtime',
   main() {
-    // Adopted, not inserted: an extra node under <html> breaks whole-document hydration.
-    const sheet = new CSSStyleSheet();
-    let sheetText = css('#fff');
-    sheet.replaceSync(sheetText);
-    const adopt = () => {
-      if (!document.adoptedStyleSheets.includes(sheet)) {
-        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-      }
-    };
+    if (!(document.documentElement instanceof HTMLHtmlElement)) return;
 
     const observer = new MutationObserver((records) => {
-      if (records.some((r) => r.attributeName !== ATTR)) schedule();
+      const relevant = records.some((r) => {
+        if (r.type !== 'childList') return r.attributeName !== ATTR;
+        if (r.target === document || r.target === document.documentElement) return true;
+        if (document.head?.contains(r.target)) return true;
+        return [...r.addedNodes, ...r.removedNodes].some(isStyleNode);
+      });
+      if (relevant) schedule();
     });
     let observed: (HTMLElement | null)[] = [];
     const attach = () => {
@@ -65,19 +61,23 @@ export default defineContentScript({
       observer.disconnect();
       observer.observe(document, { childList: true });
       observer.observe(documentElement, { attributes: true, childList: true });
-      if (head) observer.observe(head, { childList: true, subtree: true, characterData: true });
-      if (body) observer.observe(body, { attributes: true });
+      if (head) {
+        observer.observe(head, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: HEAD_ATTRIBUTES,
+        });
+      }
+      if (body) observer.observe(body, { attributes: true, childList: true, subtree: true });
     };
 
     const update = () => {
       const html = document.documentElement;
       if (!html) return;
       attach();
-      adopt();
-      const { dark, canvas } = inspect(html);
-      const text = css(canvas);
-      if (sheetText !== text) sheet.replaceSync((sheetText = text));
-      const mode = dark ? 'off' : 'invert';
+      const mode = decide(html);
       if (html.getAttribute(ATTR) !== mode) html.setAttribute(ATTR, mode);
     };
 
@@ -91,8 +91,7 @@ export default defineContentScript({
       });
     };
 
-    document.documentElement.setAttribute(ATTR, 'invert');
-    adopt();
+    document.documentElement.setAttribute(ATTR, 'invert-canvas');
     attach();
     let parsedAt = document.readyState === 'loading' ? Infinity : performance.now();
     document.addEventListener('DOMContentLoaded', () => (parsedAt = performance.now()), { once: true });

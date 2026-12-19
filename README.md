@@ -13,7 +13,11 @@ A browser extension that darkens the pages your browser's dark mode leaves light
 
 Light pages are inverted with `filter: invert(1) hue-rotate(180deg)` on `html`; images, videos, canvases and iframes are inverted back.
 
-Known limitation: CSS background images on light pages are inverted.
+Known limitations:
+
+- CSS background images on light pages are inverted.
+- A page whose dark background is set only on a wrapper element inside `body` is judged light and inverted.
+- Iframes keep their original look, so a light iframe stays light on an inverted page.
 
 ## Development
 

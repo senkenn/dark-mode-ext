@@ -4,6 +4,7 @@ async function register(domains: string[]) {
   const script = {
     id: SCRIPT_ID,
     js: ['content-scripts/content.js'],
+    css: ['content-scripts/content.css'],
     matches: ['<all_urls>'],
     excludeMatches: toMatchPatterns(domains),
     runAt: 'document_start' as const,
