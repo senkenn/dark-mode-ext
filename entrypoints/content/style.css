@@ -21,6 +21,11 @@
     filter: invert(1) hue-rotate(180deg) !important;
   }
 
+  /* A fullscreen backdrop is black by default and is left as it is. */
+  html[data-dark-mode-ext^='invert'] :is(dialog:modal, :popover-open)::backdrop {
+    filter: invert(1) hue-rotate(180deg) !important;
+  }
+
   html[data-dark-mode-ext^='invert'] :is(img, video, canvas, iframe, embed, object, image):fullscreen {
     filter: none !important;
   }

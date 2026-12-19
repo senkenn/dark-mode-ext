@@ -19,7 +19,11 @@ const PAGES: Record<string, string> = {
   '/late-theme':
     '<style>body{transition:background-color .4s}body[data-theme=dark]{background:#111;color:#eee}</style><p>late theme</p>',
   '/style-rewrite': '<style id="theme"></style><p>style rewrite</p>',
-  '/late-switches': '<link id="dark" rel="stylesheet" href="/dark-now.css" media="not all"><p>late switches</p>',
+  '/late-switches':
+    '<link id="dark" rel="stylesheet" href="/dark-now.css" media="not all"><p>late switches</p><style id="body-theme"></style>',
+  '/transition-all': '<style>*{transition:all .6s}</style><body style="background:#121212;color:#eee"><p>x</p></body>',
+  '/backdrop':
+    '<style>dialog::backdrop{background:rgba(255,255,255,.9)}</style><dialog style="width:50px;height:50px">m</dialog><script>document.querySelector("dialog").showModal()</script><p>backdrop</p>',
   '/iframe':
     '<iframe srcdoc="<p>transparent frame</p>" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>',
   '/body-gradient': '<style>body{margin:0;min-height:100vh;background:linear-gradient(#fff,#999) fixed}</style>',
@@ -164,10 +168,39 @@ test.describe('theme switches after the load watch ends', () => {
     await expect(html).toHaveAttribute(ATTR, 'invert-canvas');
     await page.evaluate(() => {
       const style = document.createElement('style');
+      style.id = 'appended';
       style.textContent = 'body { background: #111; color: #eee; }';
       document.body.append(style);
     });
     await expect(html).toHaveAttribute(ATTR, 'off');
+    await page.evaluate(() => document.getElementById('appended')!.remove());
+    await expect(html).toHaveAttribute(ATTR, 'invert-canvas');
+
+    await page.evaluate(() => {
+      document.getElementById('body-theme')!.textContent = 'body { background: #111; color: #eee; }';
+    });
+    await expect(html).toHaveAttribute(ATTR, 'off');
+    await page.evaluate(() => (document.getElementById('body-theme')!.textContent = ''));
+    await expect(html).toHaveAttribute(ATTR, 'invert-canvas');
+
+    await page.evaluate(() => {
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = '<style>body { background: #111; color: #eee; }</style>';
+      document.body.append(wrapper);
+    });
+    await expect(html).toHaveAttribute(ATTR, 'off');
+  });
+
+  test('a late stylesheet written by document.open', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/light`);
+    await page.waitForTimeout(3500);
+    await page.evaluate(() => {
+      document.open();
+      document.write('<!doctype html><link rel="stylesheet" href="/dark.css"><p>rewritten</p>');
+      document.close();
+    });
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
   });
 
   test('the page replacing its adopted stylesheets', async ({ ext: context }) => {
@@ -222,6 +255,24 @@ test('leaves XML documents untouched', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/feed.xml`);
   expect(await page.evaluate(() => document.documentElement.hasAttribute('data-dark-mode-ext'))).toBe(false);
+});
+
+test('inverts the backdrop of a modal dialog', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/backdrop`);
+  await expect(page.locator('html')).toHaveAttribute(ATTR, /^invert/);
+  const png = PNG.sync.read(await page.screenshot({ clip: { x: 5, y: 5, width: 1, height: 1 } }));
+  expect(png.data[0]! / 255).toBeLessThan(0.2);
+});
+
+test('a dark page with `transition: all` never fades from the inverted colors', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('dark.test')}/transition-all`, { waitUntil: 'commit' });
+  const samples: number[] = [];
+  const end = Date.now() + 1000;
+  while (Date.now() < end) samples.push(await centerLuminance(page));
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+  expect(Math.max(...samples)).toBeLessThan(0.2);
 });
 
 test('ignores a semi-transparent overlay when judging the page', async ({ ext: context }) => {

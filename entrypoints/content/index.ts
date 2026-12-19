@@ -37,6 +37,8 @@ function decide(html: HTMLElement): Mode {
 }
 
 const isStyleNode = (n: Node) => n instanceof HTMLStyleElement || n instanceof HTMLLinkElement;
+const containsStyle = (n: Node) =>
+  isStyleNode(n) || (n instanceof Element && n.querySelector('style, link') !== null);
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -46,17 +48,50 @@ export default defineContentScript({
 
     const observer = new MutationObserver((records) => {
       const relevant = records.some((r) => {
-        if (r.type !== 'childList') return r.attributeName !== ATTR;
-        if (r.target === document || r.target === document.documentElement) return true;
+        if (r.type === 'attributes') return r.attributeName !== ATTR;
+        if (r.type === 'characterData') return r.target.parentNode instanceof HTMLStyleElement;
+        if (r.target === document || r.target === document.documentElement || isStyleNode(r.target)) return true;
         if (document.head?.contains(r.target)) return true;
-        return [...r.addedNodes, ...r.removedNodes].some(isStyleNode);
+        return [...r.addedNodes, ...r.removedNodes].some(containsStyle);
       });
       if (relevant) schedule();
     });
+
+    const onRootChange = (e: Event) =>
+      (e.target === document.documentElement || e.target === document.body) && schedule();
+    const onLoad = (e: Event) => e.target instanceof HTMLLinkElement && schedule();
+    const listen = () => {
+      for (const type of ['transitionend', 'transitioncancel', 'animationend']) {
+        document.addEventListener(type, onRootChange, true);
+      }
+      document.addEventListener('load', onLoad, true);
+    };
+
+    let watchUntil = Infinity;
+    let watching = false;
+    const tick = () => {
+      update();
+      if (watchUntil === Infinity && document.readyState !== 'loading') {
+        watchUntil = performance.now() + LOAD_WATCH_MS;
+      }
+      if (performance.now() < watchUntil) requestAnimationFrame(tick);
+      else watching = false;
+    };
+    const watchLoad = () => {
+      watchUntil = Infinity;
+      if (watching) return;
+      watching = true;
+      requestAnimationFrame(tick);
+    };
+
     let observed: (HTMLElement | null)[] = [];
     const attach = () => {
       const { documentElement, head, body } = document;
       if (observed[0] === documentElement && observed[1] === head && observed[2] === body) return;
+      if (observed[0] !== documentElement) {
+        listen();
+        watchLoad();
+      }
       observed = [documentElement, head, body];
       observer.disconnect();
       observer.observe(document, { childList: true });
@@ -70,7 +105,7 @@ export default defineContentScript({
           attributeFilter: HEAD_ATTRIBUTES,
         });
       }
-      if (body) observer.observe(body, { attributes: true, childList: true, subtree: true });
+      if (body) observer.observe(body, { attributes: true, childList: true, subtree: true, characterData: true });
     };
 
     const update = () => {
@@ -78,7 +113,11 @@ export default defineContentScript({
       if (!html) return;
       attach();
       const mode = decide(html);
-      if (html.getAttribute(ATTR) !== mode) html.setAttribute(ATTR, mode);
+      if (html.getAttribute(ATTR) === mode) return;
+      html.setAttribute(ATTR, mode);
+      for (const a of html.getAnimations({ subtree: true })) {
+        if (a instanceof CSSTransition && ['filter', 'background-image'].includes(a.transitionProperty)) a.finish();
+      }
     };
 
     let pending = false;
@@ -93,20 +132,6 @@ export default defineContentScript({
 
     document.documentElement.setAttribute(ATTR, 'invert-canvas');
     attach();
-    let parsedAt = document.readyState === 'loading' ? Infinity : performance.now();
-    document.addEventListener('DOMContentLoaded', () => (parsedAt = performance.now()), { once: true });
-    const tick = () => {
-      update();
-      if (performance.now() < parsedAt + LOAD_WATCH_MS) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-
-    const onRootChange = (e: Event) =>
-      (e.target === document.documentElement || e.target === document.body) && schedule();
-    for (const type of ['transitionend', 'transitioncancel', 'animationend']) {
-      document.addEventListener(type, onRootChange, true);
-    }
-    document.addEventListener('load', (e) => e.target instanceof HTMLLinkElement && schedule(), true);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', schedule);
   },
 });
