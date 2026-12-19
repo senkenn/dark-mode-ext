@@ -28,6 +28,15 @@ const PAGES: Record<string, string> = {
   '/html-transition': '<style>html{transition:background-color .3s}</style><p>html transition</p>',
   '/mirror':
     '<p>mirror</p><script>new MutationObserver(() => document.body.setAttribute("data-mirror", document.documentElement.className)).observe(document.documentElement, { attributes: true })</script>',
+  '/meta-sync':
+    '<meta name="theme-color" content="#fff"><p>meta sync</p><script>const m = document.querySelector("meta"); new MutationObserver(() => m.setAttribute("content", "#fff")).observe(document.documentElement, { attributes: true })</script>',
+  '/style-sync':
+    '<style id="vars"></style><p>style sync</p><script>const v = document.getElementById("vars"); let n = 0; new MutationObserver(() => (v.textContent = ":root{--n:" + n++ + "}")).observe(document.documentElement, { attributes: true })</script>',
+  '/html-fade': '<style>html{opacity:0;transition:opacity 2s}html.in{opacity:1}</style><p>fade</p>',
+  '/under-transition':
+    '<style>html{transition:background-color .3s 1.5s}body.white{background:#fff}</style><body class="white"><p>under transition</p></body>',
+  '/body-link':
+    '<p>body link</p><link id="dark" rel="stylesheet" href="/dark-now.css" media="not all">',
   '/body-gradient-short': '<style>html{height:100%}body{background:linear-gradient(#fff,#888)}</style><p>x</p>',
   '/transition-all': '<style>*{transition:all .6s}</style><body style="background:#121212;color:#eee"><p>x</p></body>',
   '/backdrop':
@@ -199,6 +208,14 @@ test.describe('theme switches after the load watch ends', () => {
     await expect(html).toHaveAttribute(ATTR, 'off');
   });
 
+  test('a link inside body toggled by media', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/body-link`);
+    await page.waitForTimeout(3500);
+    await page.evaluate(() => ((document.getElementById('dark') as HTMLLinkElement).media = 'all'));
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+  });
+
   test('a stylesheet @imported by a late style element', async ({ ext: context }) => {
     const page = await context.newPage();
     await page.goto(`${origin('light.test')}/light`);
@@ -352,6 +369,40 @@ test('does not loop with a page observer that mirrors html attributes onto body'
     new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000)),
   ]);
   expect(responded).toBe(true);
+});
+
+for (const pathname of ['/meta-sync', '/style-sync']) {
+  test(`does not hang with a page observer that writes styles on html attribute changes: ${pathname}`, async ({
+    ext: context,
+  }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}${pathname}`, { waitUntil: 'commit' });
+    await page.waitForTimeout(1000);
+    const responded = await Promise.race([
+      page.evaluate(() => document.readyState),
+      new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000)),
+    ]);
+    expect(responded).toBe('complete');
+  });
+}
+
+test('lets a running transition on html finish', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/html-fade`);
+  await page.evaluate(() => document.documentElement.classList.add('in'));
+  await page.waitForTimeout(500);
+  const opacity = Number(await page.evaluate(() => getComputedStyle(document.documentElement).opacity));
+  expect(opacity).toBeLessThan(0.9);
+});
+
+test('switches the underlay on without the page\'s background transition', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/under-transition`);
+  await expect(page.locator('html')).not.toHaveAttribute(UNDER);
+  await page.waitForTimeout(3500);
+  await page.evaluate(() => document.body.classList.remove('white'));
+  await expect(page.locator('html')).toHaveAttribute(UNDER);
+  expect(await centerLuminance(page)).toBeLessThan(0.2);
 });
 
 test('inverts the backdrop of a modal dialog', async ({ ext: context }) => {

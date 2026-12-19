@@ -8,7 +8,8 @@
   }
 
   html[data-dark-mode-ext-measure] {
-    transition: none !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
   }
 
   html[data-dark-mode-ext='invert'] :is(img, video, canvas, iframe, embed, object, image) {

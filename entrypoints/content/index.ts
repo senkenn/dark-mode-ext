@@ -6,7 +6,16 @@ const UNDER = 'data-dark-mode-ext-under';
 const MEASURE = 'data-dark-mode-ext-measure';
 const OWN_ATTRIBUTES = [ATTR, UNDER, MEASURE];
 const LOAD_WATCH_MS = 3000;
-const HEAD_ATTRIBUTES = ['media', 'disabled', 'href', 'rel', 'content', 'type'];
+const STYLE_SOURCES: MutationObserverInit = {
+  childList: true,
+  subtree: true,
+  characterData: true,
+  characterDataOldValue: true,
+  attributes: true,
+  attributeOldValue: true,
+  attributeFilter: ['media', 'disabled', 'href', 'rel', 'content', 'type'],
+};
+const MEASURES_PER_FRAME = 3;
 
 // Computed colors keep their color space (e.g. oklch), so let a canvas convert them to sRGB.
 const ctx = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
@@ -25,20 +34,27 @@ function luminance(color: string): { lum: number; alpha: number } {
 
 type Root = { bg: { lum: number; alpha: number }; image: boolean };
 
-// The underlay overrides html's background color, so lift it to read the page's own, with transitions off.
+function withoutTransitions(html: HTMLElement, change: () => void) {
+  void getComputedStyle(html).backgroundColor;
+  html.setAttribute(MEASURE, '');
+  change();
+  void getComputedStyle(html).backgroundColor;
+  html.removeAttribute(MEASURE);
+}
+
+// The underlay overrides html's background color, so lift it to read the page's own.
 function readRoot(html: HTMLElement): Root {
-  const under = html.hasAttribute(UNDER);
-  if (under) {
-    html.setAttribute(MEASURE, '');
+  const read = (): Root => {
+    const style = getComputedStyle(html);
+    return { bg: luminance(style.backgroundColor), image: style.backgroundImage !== 'none' };
+  };
+  if (!html.hasAttribute(UNDER)) return read();
+  let root!: Root;
+  withoutTransitions(html, () => {
     html.removeAttribute(UNDER);
-  }
-  const style = getComputedStyle(html);
-  const root = { bg: luminance(style.backgroundColor), image: style.backgroundImage !== 'none' };
-  if (under) {
+    root = read();
     html.setAttribute(UNDER, '');
-    void style.backgroundColor;
-    html.removeAttribute(MEASURE);
-  }
+  });
   return root;
 }
 
@@ -68,9 +84,23 @@ export default defineContentScript({
   main() {
     if (!(document.documentElement instanceof HTMLHtmlElement)) return;
 
+    const styleTexts = new WeakMap<Node, string | null>();
+    const changed = (r: MutationRecord) => {
+      if (r.type === 'attributes') return r.oldValue !== (r.target as Element).getAttribute(r.attributeName!);
+      if (r.type === 'characterData') return r.oldValue !== r.target.textContent;
+      if (!(r.target instanceof HTMLStyleElement)) return true;
+      const text = r.target.textContent;
+      if (styleTexts.get(r.target) === text) return false;
+      styleTexts.set(r.target, text);
+      return true;
+    };
     const observer = new MutationObserver((records) => {
       const relevant = records.some((r) => {
-        if (r.type === 'attributes') return !OWN_ATTRIBUTES.includes(r.attributeName!);
+        if (!changed(r)) return false;
+        if (r.type === 'attributes') {
+          if (OWN_ATTRIBUTES.includes(r.attributeName!)) return false;
+          return r.target === document.documentElement || isStyleNode(r.target) || !!document.head?.contains(r.target);
+        }
         if (r.type === 'characterData') return r.target.parentNode instanceof HTMLStyleElement;
         if (r.target === document || r.target === document.documentElement || isStyleNode(r.target)) return true;
         if (document.head?.contains(r.target)) return true;
@@ -122,31 +152,37 @@ export default defineContentScript({
       observer.disconnect();
       bodyObserver.disconnect();
       observer.observe(document, { childList: true });
-      observer.observe(documentElement, { attributes: true, childList: true });
+      observer.observe(documentElement, { attributes: true, attributeOldValue: true, childList: true });
       if (head) {
-        observer.observe(head, {
-          childList: true,
-          subtree: true,
-          characterData: true,
-          attributes: true,
-          attributeFilter: HEAD_ATTRIBUTES,
-        });
+        observer.observe(head, STYLE_SOURCES);
       }
       if (body) {
-        observer.observe(body, { childList: true, subtree: true, characterData: true });
+        observer.observe(body, STYLE_SOURCES);
         bodyObserver.observe(body, { attributes: true });
       }
     };
 
     let root: Root | null = null;
+    let measuresInFrame = 0;
+    let deferred = false;
     const update = (measure: boolean) => {
       const html = document.documentElement;
       if (!html) return;
       attach();
-      if (measure || !root) root = readRoot(html);
-      const { dark, under } = decide(html, root);
+      if (measure || !root) {
+        if (measuresInFrame++ === 0) requestAnimationFrame(() => (measuresInFrame = 0));
+        if (measuresInFrame <= MEASURES_PER_FRAME || !root) root = readRoot(html);
+        else if (!deferred) {
+          deferred = true;
+          requestAnimationFrame(() => {
+            deferred = false;
+            update(true);
+          });
+        }
+      }
+      const { dark, under } = decide(html, root!);
       const mode = dark ? 'off' : 'invert';
-      if (html.hasAttribute(UNDER) !== under) html.toggleAttribute(UNDER, under);
+      if (html.hasAttribute(UNDER) !== under) withoutTransitions(html, () => html.toggleAttribute(UNDER, under));
       if (html.getAttribute(ATTR) === mode) return;
       html.setAttribute(ATTR, mode);
       for (const a of html.getAnimations({ subtree: true })) {
