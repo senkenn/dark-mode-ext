@@ -182,23 +182,30 @@ export default defineContentScript({
     const htmlObserver = new MutationObserver(onMutations);
     const bodyObserver = new MutationObserver(onMutations);
 
+    let measureScheduled = false;
+    const measureBeforePaint = () => {
+      if (measureScheduled) return;
+      measureScheduled = true;
+      requestAnimationFrame(() => {
+        measureScheduled = false;
+        update(true);
+      });
+    };
     const onRootChange = (e: Event) =>
-      (e.target === document.documentElement || e.target === document.body) && update(true);
+      (e.target === document.documentElement || e.target === document.body) && measureBeforePaint();
     const onLoad = (e: Event) => {
       const t = e.target;
       const imports =
         t instanceof HTMLStyleElement && [...(t.sheet?.cssRules ?? [])].some((r) => r instanceof CSSImportRule);
-      if (t instanceof HTMLLinkElement || imports) update(true);
+      if (t instanceof HTMLLinkElement || imports) measureBeforePaint();
     };
-    const onStateChange = () => update(true);
     const listen = () => {
       for (const type of ['transitionend', 'transitioncancel', 'animationend']) {
         document.addEventListener(type, onRootChange, true);
       }
       document.addEventListener('load', onLoad, true);
-      document.addEventListener('change', onStateChange, true);
-      window.addEventListener('hashchange', onStateChange);
-      window.addEventListener('resize', onStateChange);
+      document.addEventListener('change', measureBeforePaint, true);
+      window.addEventListener('resize', measureBeforePaint);
     };
 
     let watchUntil = Infinity;
@@ -292,6 +299,7 @@ export default defineContentScript({
     document.documentElement.setAttribute(ATTR, 'invert');
     document.documentElement.setAttribute(UNDER, '');
     attach();
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => update(true));
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', measureBeforePaint);
+    navigation.addEventListener('currententrychange', measureBeforePaint);
   },
 });

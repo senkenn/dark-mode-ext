@@ -45,6 +45,10 @@ const PAGES: Record<string, string> = {
     '<style>body{min-height:100vh;margin:0}body:has(#dark:target){background:#111;color:#eee}</style><a href="#dark" id="dark">dark</a>',
   '/media-background':
     '<style>html{background:#fff}@media (max-width:600px){html{background:transparent}}</style><p>media</p>',
+  '/handler-theme':
+    '<style>body{min-height:100vh;margin:0}html.dark body{background:#111;color:#eee}</style><input type="checkbox" id="t" onchange="document.documentElement.classList.toggle(\'dark\', this.checked)">',
+  '/load-css':
+    '<link rel="stylesheet" href="/very-slow-dark.css" media="print" onload="this.media=\'all\'"><p>loadCSS</p>',
   '/strip':
     '<p>strip</p><script>const h = document.documentElement; new MutationObserver(() => { if (h.hasAttribute("data-dark-mode-ext")) h.removeAttribute("data-dark-mode-ext"); }).observe(h, { attributes: true })</script>',
   '/body-hidden': '<style>body{background:#fff;display:none}</style><p>hidden</p>',
@@ -112,6 +116,13 @@ test.beforeAll(async () => {
     if (url.pathname === '/feed.xml') {
       res.writeHead(200, { 'content-type': 'application/xml' });
       res.end('<rss version="2.0"><channel><title>feed</title></channel></rss>');
+      return;
+    }
+    if (url.pathname === '/very-slow-dark.css') {
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'text/css' });
+        res.end('body { background: #121212; color: #eee; }');
+      }, 4000);
       return;
     }
     if (url.pathname === '/dark.css' || url.pathname === '/slow-dark.css') {
@@ -242,6 +253,34 @@ test.describe('theme switches after the load watch ends', () => {
     await page.waitForTimeout(3500);
     await page.click('#dm');
     await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+  });
+
+  test('a theme switched by the page\'s own change handler', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/handler-theme`);
+    await page.waitForTimeout(3500);
+    await page.click('#t');
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+  });
+
+  test('a stylesheet the page enables from its load handler', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/load-css`, { waitUntil: 'commit' });
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off', { timeout: 8000 });
+  });
+
+  test('a :target theme is decided before the frame that shows it', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/target-theme`);
+    await page.waitForTimeout(3500);
+    const attr = await page.evaluate(
+      () =>
+        new Promise<string | null>((resolve) => {
+          location.hash = '#dark';
+          requestAnimationFrame(() => resolve(document.documentElement.getAttribute('data-dark-mode-ext')));
+        }),
+    );
+    expect(attr).toBe('off');
   });
 
   test('a theme switched by a link to a :target', async ({ ext: context }) => {

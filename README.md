@@ -33,4 +33,18 @@ pnpm test:e2e     # builds, then runs Playwright against the built extension
 
 Install a build by loading `.output/chrome-mv3` from `chrome://extensions` with Developer mode on. It needs Chrome 133 or later, which reads colors from attributes in CSS (`attr()` with `type(<color>)`).
 
+### Comparing white flashes on Google search
+
+`scripts/compare-flash.mjs` records every frame while it opens Google results from a dark page, searches again from the box and goes back, and counts frames that are at least 40% white. It opens a visible Chromium, because Google sends automated browsers to a check you answer by hand; the answer is kept in `.compare-flash-profile` for later runs.
+
+```sh
+pnpm build
+curl -L -o /tmp/darkreader.zip https://github.com/darkreader/darkreader/releases/download/v4.9.137/darkreader-chrome-mv3.zip
+unzip -o /tmp/darkreader.zip -d /tmp/darkreader
+export SCHEME=light   # the browser appearance to emulate
+node scripts/compare-flash.mjs none
+node scripts/compare-flash.mjs darkreader /tmp/darkreader
+node scripts/compare-flash.mjs ours "$PWD/.output/chrome-mv3"
+```
+
 Built with [WXT](https://wxt.dev).
