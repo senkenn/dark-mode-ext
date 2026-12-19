@@ -1,30 +1,34 @@
 @media screen {
-  html[data-dark-mode-ext^='invert'] {
+  html[data-dark-mode-ext='invert'] {
     filter: invert(1) hue-rotate(180deg) !important;
   }
 
-  html[data-dark-mode-ext='invert-under'] {
+  html[data-dark-mode-ext='invert'][data-dark-mode-ext-under] {
     background-color: #fff !important;
   }
 
-  html[data-dark-mode-ext^='invert'] :is(img, video, canvas, iframe, embed, object, image) {
+  html[data-dark-mode-ext-measure] {
+    transition: none !important;
+  }
+
+  html[data-dark-mode-ext='invert'] :is(img, video, canvas, iframe, embed, object, image) {
     filter: invert(1) hue-rotate(180deg) !important;
   }
 
-  html[data-dark-mode-ext^='invert'] iframe {
+  html[data-dark-mode-ext='invert'] iframe {
     background-color: #fff !important;
   }
 
-  html[data-dark-mode-ext^='invert'] :is(:modal, :popover-open, :fullscreen) {
+  html[data-dark-mode-ext='invert'] :is(:modal, :popover-open, :fullscreen) {
     filter: invert(1) hue-rotate(180deg) !important;
   }
 
   /* A fullscreen backdrop is black by default and is left as it is. */
-  html[data-dark-mode-ext^='invert'] :is(dialog:modal, :popover-open)::backdrop {
+  html[data-dark-mode-ext='invert'] :is(dialog:modal, :popover-open)::backdrop {
     filter: invert(1) hue-rotate(180deg) !important;
   }
 
-  html[data-dark-mode-ext^='invert'] :is(img, video, canvas, iframe, embed, object, image):fullscreen {
+  html[data-dark-mode-ext='invert'] :is(img, video, canvas, iframe, embed, object, image):fullscreen {
     filter: none !important;
   }
 }

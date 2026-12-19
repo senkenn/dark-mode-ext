@@ -7,6 +7,7 @@ import { PNG } from 'pngjs';
 
 const EXTENSION = path.resolve(import.meta.dirname, '../.output/chrome-mv3');
 const ATTR = 'data-dark-mode-ext';
+const UNDER = 'data-dark-mode-ext-under';
 
 const PAGES: Record<string, string> = {
   '/light': '<p>light page</p>',
@@ -24,6 +25,9 @@ const PAGES: Record<string, string> = {
   '/translucent-html': '<style>html{background:rgba(0,0,0,.05)}body{margin:0}</style><p>translucent html</p>',
   '/html-image':
     '<style>html{background:linear-gradient(#0f0,#0f0) no-repeat;background-size:100% 100px}body{margin:0}</style><p>html image</p>',
+  '/html-transition': '<style>html{transition:background-color .3s}</style><p>html transition</p>',
+  '/mirror':
+    '<p>mirror</p><script>new MutationObserver(() => document.body.setAttribute("data-mirror", document.documentElement.className)).observe(document.documentElement, { attributes: true })</script>',
   '/body-gradient-short': '<style>html{height:100%}body{background:linear-gradient(#fff,#888)}</style><p>x</p>',
   '/transition-all': '<style>*{transition:all .6s}</style><body style="background:#121212;color:#eee"><p>x</p></body>',
   '/backdrop':
@@ -164,12 +168,12 @@ test.describe('theme switches after the load watch ends', () => {
     await page.goto(`${origin('light.test')}/late-switches`);
     await page.waitForTimeout(3500);
     const html = page.locator('html');
-    await expect(html).toHaveAttribute(ATTR, 'invert-under');
+    await expect(html).toHaveAttribute(ATTR, 'invert');
 
     await page.evaluate(() => ((document.getElementById('dark') as HTMLLinkElement).media = 'all'));
     await expect(html).toHaveAttribute(ATTR, 'off');
     await page.evaluate(() => ((document.getElementById('dark') as HTMLLinkElement).disabled = true));
-    await expect(html).toHaveAttribute(ATTR, 'invert-under');
+    await expect(html).toHaveAttribute(ATTR, 'invert');
     await page.evaluate(() => {
       const style = document.createElement('style');
       style.id = 'appended';
@@ -178,14 +182,14 @@ test.describe('theme switches after the load watch ends', () => {
     });
     await expect(html).toHaveAttribute(ATTR, 'off');
     await page.evaluate(() => document.getElementById('appended')!.remove());
-    await expect(html).toHaveAttribute(ATTR, 'invert-under');
+    await expect(html).toHaveAttribute(ATTR, 'invert');
 
     await page.evaluate(() => {
       document.getElementById('body-theme')!.textContent = 'body { background: #111; color: #eee; }';
     });
     await expect(html).toHaveAttribute(ATTR, 'off');
     await page.evaluate(() => (document.getElementById('body-theme')!.textContent = ''));
-    await expect(html).toHaveAttribute(ATTR, 'invert-under');
+    await expect(html).toHaveAttribute(ATTR, 'invert');
 
     await page.evaluate(() => {
       const wrapper = document.createElement('div');
@@ -250,7 +254,7 @@ for (const pathname of ['/dark', '/dark-oklch', '/color-scheme']) {
 test('shows a transparent iframe with its original light look instead of dark on dark', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/iframe`);
-  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert-under');
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
   expect(await centerLuminance(page)).toBeGreaterThan(0.8);
 });
 
@@ -287,7 +291,8 @@ for (const pathname of ['/translucent-html', '/html-image']) {
 test('keeps the page\'s own html background image', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/html-image`);
-  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert-under');
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  await expect(page.locator('html')).toHaveAttribute(UNDER);
   const png = PNG.sync.read(await page.screenshot({ clip: { x: 640, y: 50, width: 1, height: 1 } }));
   expect(png.data[1]!).toBeGreaterThan(png.data[0]! + 50);
 });
@@ -296,6 +301,7 @@ test('keeps body\'s background propagated over the whole viewport', async ({ ext
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/body-gradient-short`);
   await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  await expect(page.locator('html')).not.toHaveAttribute(UNDER);
   const { height } = page.viewportSize()!;
   const png = PNG.sync.read(await page.screenshot({ clip: { x: 640, y: height - 2, width: 1, height: 1 } }));
   expect(png.data[0]! / 255).toBeGreaterThan(0.3);
@@ -319,6 +325,35 @@ test('decides before the frame in which the page switched its theme', async ({ e
   expect(attr).toBe('off');
 });
 
+test('a transition on html\'s background neither shows white nor keeps re-checking', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/html-transition`);
+  await page.waitForTimeout(3500);
+  const events = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        let count = 0;
+        document.addEventListener('transitionrun', () => count++, true);
+        document.head.append(document.createElement('style'));
+        setTimeout(() => resolve(count), 1000);
+      }),
+  );
+  expect(events).toBeLessThan(5);
+  expect(await centerLuminance(page)).toBeLessThan(0.2);
+});
+
+test('does not loop with a page observer that mirrors html attributes onto body', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/mirror`);
+  await page.waitForTimeout(3500);
+  await page.evaluate(() => document.head.append(document.createElement('style')));
+  const responded = await Promise.race([
+    page.evaluate(() => true),
+    new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000)),
+  ]);
+  expect(responded).toBe(true);
+});
+
 test('inverts the backdrop of a modal dialog', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/backdrop`);
@@ -340,7 +375,7 @@ test('a dark page with `transition: all` never fades from the inverted colors', 
 test('ignores a semi-transparent overlay when judging the page', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/modal`);
-  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert-under');
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
 });
 
 test('never paints a light frame while a dark stylesheet loads late', async ({ ext: context }) => {
