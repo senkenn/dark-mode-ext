@@ -1,7 +1,7 @@
 import './style.css';
 
 const ATTR = 'data-dark-mode-ext';
-type Mode = 'off' | 'invert' | 'invert-canvas';
+type Mode = 'off' | 'invert' | 'invert-canvas' | 'invert-under';
 const LOAD_WATCH_MS = 3000;
 const HEAD_ATTRIBUTES = ['media', 'disabled', 'href', 'rel', 'content', 'type'];
 
@@ -21,17 +21,18 @@ function luminance(color: string): { lum: number; alpha: number } {
 }
 
 function decide(html: HTMLElement): Mode {
+  const current = html.getAttribute(ATTR);
   const root = getComputedStyle(html);
   const body = document.body && getComputedStyle(document.body);
   const bodyBg = body && luminance(body.backgroundColor);
-  const rootBg = luminance(root.backgroundColor);
-  // While in invert-canvas the image is ours; html's own image is only read in the other modes.
-  const ownImage = html.getAttribute(ATTR) !== 'invert-canvas' && root.backgroundImage !== 'none';
-  const invert: Mode = rootBg.alpha > 0 || ownImage ? 'invert' : 'invert-canvas';
+  // Each invert mode overrides one of html's background properties, so that one is not the page's own.
+  const rootBg = current === 'invert-under' ? null : luminance(root.backgroundColor);
+  const ownImage = current !== 'invert-canvas' && root.backgroundImage !== 'none';
+  const invert: Mode = rootBg?.alpha === 255 ? 'invert' : ownImage ? 'invert-under' : 'invert-canvas';
 
   let dark: boolean;
   if (bodyBg && bodyBg.alpha >= 230) dark = bodyBg.lum < 0.2;
-  else if (rootBg.alpha >= 230) dark = rootBg.lum < 0.2;
+  else if (rootBg && rootBg.alpha >= 230) dark = rootBg.lum < 0.2;
   else dark = luminance((body ?? root).color).lum > 0.5;
   return dark ? 'off' : invert;
 }
@@ -59,7 +60,7 @@ export default defineContentScript({
 
     const onRootChange = (e: Event) =>
       (e.target === document.documentElement || e.target === document.body) && schedule();
-    const onLoad = (e: Event) => e.target instanceof HTMLLinkElement && schedule();
+    const onLoad = (e: Event) => e.target instanceof Node && isStyleNode(e.target) && schedule();
     const listen = () => {
       for (const type of ['transitionend', 'transitioncancel', 'animationend']) {
         document.addEventListener(type, onRootChange, true);

@@ -21,6 +21,9 @@ const PAGES: Record<string, string> = {
   '/style-rewrite': '<style id="theme"></style><p>style rewrite</p>',
   '/late-switches':
     '<link id="dark" rel="stylesheet" href="/dark-now.css" media="not all"><p>late switches</p><style id="body-theme"></style>',
+  '/translucent-html': '<style>html{background:rgba(0,0,0,.05)}body{margin:0}</style><p>translucent html</p>',
+  '/html-image':
+    '<style>html{background:linear-gradient(#fff,#fff) no-repeat;background-size:100% 100px}body{margin:0}</style><p>html image</p>',
   '/transition-all': '<style>*{transition:all .6s}</style><body style="background:#121212;color:#eee"><p>x</p></body>',
   '/backdrop':
     '<style>dialog::backdrop{background:rgba(255,255,255,.9)}</style><dialog style="width:50px;height:50px">m</dialog><script>document.querySelector("dialog").showModal()</script><p>backdrop</p>',
@@ -74,7 +77,7 @@ test.beforeAll(async () => {
       res.end('<rss version="2.0"><channel><title>feed</title></channel></rss>');
       return;
     }
-    if (url.pathname === '/dark.css') {
+    if (url.pathname === '/dark.css' || url.pathname === '/slow-dark.css') {
       setTimeout(() => {
         res.writeHead(200, { 'content-type': 'text/css' });
         res.end('body { background: #121212; color: #eee; }');
@@ -155,7 +158,7 @@ test.describe('theme switches after the load watch ends', () => {
     await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
   });
 
-  test('stylesheets toggled by media or disabled, or added inside body', async ({ ext: context }) => {
+  test('link stylesheets toggled by media or disabled, and styles added or edited inside body', async ({ ext: context }) => {
     const page = await context.newPage();
     await page.goto(`${origin('light.test')}/late-switches`);
     await page.waitForTimeout(3500);
@@ -189,6 +192,18 @@ test.describe('theme switches after the load watch ends', () => {
       document.body.append(wrapper);
     });
     await expect(html).toHaveAttribute(ATTR, 'off');
+  });
+
+  test('a stylesheet @imported by a late style element', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/light`);
+    await page.waitForTimeout(3500);
+    await page.evaluate(() => {
+      const style = document.createElement('style');
+      style.textContent = '@import url(/slow-dark.css);';
+      document.head.append(style);
+    });
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
   });
 
   test('a late stylesheet written by document.open', async ({ ext: context }) => {
@@ -256,6 +271,17 @@ test('leaves XML documents untouched', async ({ ext: context }) => {
   await page.goto(`${origin('light.test')}/feed.xml`);
   expect(await page.evaluate(() => document.documentElement.hasAttribute('data-dark-mode-ext'))).toBe(false);
 });
+
+for (const pathname of ['/translucent-html', '/html-image']) {
+  test(`keeps the canvas inside the filter when html has a partial background: ${pathname}`, async ({
+    ext: context,
+  }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}${pathname}`);
+    await expect(page.locator('html')).toHaveAttribute(ATTR, /^invert/);
+    expect(await centerLuminance(page)).toBeLessThan(0.2);
+  });
+}
 
 test('inverts the backdrop of a modal dialog', async ({ ext: context }) => {
   const page = await context.newPage();

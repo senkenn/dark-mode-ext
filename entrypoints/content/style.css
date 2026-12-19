@@ -7,6 +7,14 @@
      a background of html's own is painted inside it. */
   html[data-dark-mode-ext='invert-canvas'] {
     background-image: linear-gradient(#fff, #fff) !important;
+    background-size: auto !important;
+    background-repeat: repeat !important;
+    background-position: 0 0 !important;
+    background-clip: border-box !important;
+  }
+
+  html[data-dark-mode-ext='invert-under'] {
+    background-color: #fff !important;
   }
 
   html[data-dark-mode-ext^='invert'] :is(img, video, canvas, iframe, embed, object, image) {

@@ -18,6 +18,7 @@ Known limitations:
 - CSS background images on light pages are inverted.
 - A page whose dark background is set only on a wrapper element inside `body` is judged light and inverted.
 - Iframes keep their original look, so a light iframe stays light on an inverted page.
+- Theme switches made only through the CSS object model after the page has loaded (`insertRule`, `adoptedStyleSheets`, a `<style>` element's `disabled` property) are not followed until the next change the extension can see.
 
 ## Development
 
