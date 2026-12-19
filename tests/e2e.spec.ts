@@ -14,6 +14,11 @@ const PAGES: Record<string, string> = {
   '/dark-oklch': '<body style="background:oklch(0.145 0 0);color:#eee"><p>oklch</p></body>',
   '/color-scheme': '<meta name="color-scheme" content="dark"><p>color-scheme only</p>',
   '/modal': '<body><div style="position:fixed;inset:0;background:rgba(0,0,0,.6)"></div></body>',
+  '/dialog':
+    '<dialog style="background:#fff;width:400px;height:300px">modal</dialog><script>document.querySelector("dialog").showModal()</script>',
+  '/late-theme':
+    '<style>body{transition:background-color .4s}body[data-theme=dark]{background:#111;color:#eee}</style><p>late theme</p>',
+  '/style-rewrite': '<style id="theme"></style><p>style rewrite</p>',
   // The dark stylesheet arrives late and does not block rendering.
   '/late-dark':
     '<link rel="stylesheet" href="/dark.css" media="print" onload="this.media=\'all\'"><p>late dark</p>',
@@ -90,11 +95,57 @@ async function centerLuminance(page: Page): Promise<number> {
 
 test.beforeEach(async ({ sw: worker }) => setExcluded(worker, []));
 
-test('inverts a light page', async ({ ext: context }) => {
+test('inverts a light page without adding nodes to it', async ({ ext: context }) => {
   const page = await context.newPage();
   await page.goto(`${origin('light.test')}/light`);
   await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
   expect(await centerLuminance(page)).toBeLessThan(0.2);
+  expect(await page.evaluate(() => [...document.documentElement.children].map((e) => e.tagName))).toEqual([
+    'HEAD',
+    'BODY',
+  ]);
+});
+
+test('inverts a modal dialog, which is painted outside the root filter', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/dialog`);
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  expect(await centerLuminance(page)).toBeLessThan(0.2);
+});
+
+test('keeps darkening after document.open replaces the document', async ({ ext: context }) => {
+  const page = await context.newPage();
+  await page.goto(`${origin('light.test')}/light`);
+  await page.evaluate(() => {
+    document.open();
+    document.write('<!doctype html><p>rewritten</p>');
+    document.close();
+  });
+  await expect(page.locator('html')).toHaveAttribute(ATTR, 'invert');
+  expect(await centerLuminance(page)).toBeLessThan(0.2);
+});
+
+test.describe('theme switches after the load watch ends', () => {
+  test.slow();
+
+  test('a body attribute with a background transition', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/late-theme`);
+    await page.waitForTimeout(3500);
+    await page.evaluate(() => document.body.setAttribute('data-theme', 'dark'));
+    await expect.poll(() => centerLuminance(page)).toBeLessThan(0.2);
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+  });
+
+  test('rewriting an existing style element', async ({ ext: context }) => {
+    const page = await context.newPage();
+    await page.goto(`${origin('light.test')}/style-rewrite`);
+    await page.waitForTimeout(3500);
+    await page.evaluate(() => {
+      document.getElementById('theme')!.textContent = 'body { background: #111; color: #eee; }';
+    });
+    await expect(page.locator('html')).toHaveAttribute(ATTR, 'off');
+  });
 });
 
 for (const pathname of ['/dark', '/dark-oklch', '/color-scheme']) {
